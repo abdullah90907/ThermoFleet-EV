@@ -8,6 +8,12 @@ from .route_schema import (
     RoutePathSummary,
     RouteComparisonResponse,
 )
+from .agent_schema import (
+    AgentChatRequest,
+    ToolExecutionLog,
+    DispatchRecommendation,
+    AgentChatResponse,
+)
 
 __all__ = [
     "ThermalCell",
@@ -19,4 +25,8 @@ __all__ = [
     "RouteRequest",
     "RoutePathSummary",
     "RouteComparisonResponse",
+    "AgentChatRequest",
+    "ToolExecutionLog",
+    "DispatchRecommendation",
+    "AgentChatResponse",
 ]

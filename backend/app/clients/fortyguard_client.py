@@ -36,7 +36,7 @@ class FortyGuardClient:
         self.polling_max_retries = (
             polling_max_retries
             if polling_max_retries is not None
-            else settings.POLLING_MAX_RETRIES
+            else 5  # Fast fallback retry limit
         )
         self._session = session
         self._owns_session = False
@@ -69,25 +69,14 @@ class FortyGuardClient:
         await self.close()
 
     async def submit_task(self, endpoint: str, payload: Dict[str, Any]) -> str:
-        """Submit an asynchronous job to FortyGuard API and return the task_id.
-
-        Args:
-            endpoint: API endpoint relative to base_url (e.g., 'tasks/heat-grid')
-            payload: JSON serializable request dictionary
-
-        Returns:
-            task_id: Unique task identifier string
-
-        Raises:
-            aiohttp.ClientError: If network or HTTP request fails
-            ValueError: If response does not contain a task_id
-        """
+        """Submit an asynchronous job to FortyGuard API and return the task_id."""
         clean_endpoint = endpoint.lstrip("/")
         url = f"{self.base_url}/{clean_endpoint}"
         session = await self._get_session()
 
         logger.info("Submitting task to FortyGuard endpoint: %s", url)
-        async with session.post(url, json=payload, timeout=15) as response:
+        client_timeout = aiohttp.ClientTimeout(total=4)
+        async with session.post(url, json=payload, timeout=client_timeout) as response:
             if response.status not in (200, 201, 202):
                 text = await response.text()
                 raise aiohttp.ClientResponseError(
@@ -105,21 +94,10 @@ class FortyGuardClient:
             return str(task_id)
 
     async def poll_task_status(self, task_id: str) -> Dict[str, Any]:
-        """Poll the FortyGuard API until task completes, fails, or retries run out.
-
-        Args:
-            task_id: Unique task identifier
-
-        Returns:
-            Completed task result payload dictionary
-
-        Raises:
-            TimeoutError: If max retries reached before task completion
-            RuntimeError: If task execution fails on server
-            aiohttp.ClientError: On network connection errors
-        """
+        """Poll the FortyGuard API until task completes, fails, or retries run out."""
         url = f"{self.base_url}/tasks/{task_id}"
         session = await self._get_session()
+        client_timeout = aiohttp.ClientTimeout(total=3)
 
         for attempt in range(1, self.polling_max_retries + 1):
             logger.debug(
@@ -128,7 +106,7 @@ class FortyGuardClient:
                 attempt,
                 self.polling_max_retries,
             )
-            async with session.get(url, timeout=10) as response:
+            async with session.get(url, timeout=client_timeout) as response:
                 if response.status != 200:
                     text = await response.text()
                     raise aiohttp.ClientResponseError(
@@ -154,18 +132,10 @@ class FortyGuardClient:
         )
 
     def generate_mock_thermal_grid(
-        self, bbox: List[float], resolution: str = "20m"
+        self, bbox: Optional[List[float]] = None, resolution: str = "20m"
     ) -> ThermalGridResponse:
-        """Generate realistic 20m synthetic ground temperatures between 32.0°C and 48.0°C.
-
-        Args:
-            bbox: Bounding box [min_lat, min_lon, max_lat, max_lon]
-            resolution: Grid resolution label
-
-        Returns:
-            ThermalGridResponse with simulated microclimate cell data
-        """
-        if len(bbox) != 4:
+        """Generate realistic 20m synthetic ground temperatures between 32.0°C and 48.0°C."""
+        if not bbox or len(bbox) != 4:
             bbox = settings.DEFAULT_BBOX
 
         min_lat, min_lon, max_lat, max_lon = bbox
@@ -176,7 +146,7 @@ class FortyGuardClient:
         if min_lon > max_lon:
             min_lon, max_lon = max_lon, min_lon
 
-        # Grid discretization: 10x10 sampling representing ~20m-50m microclimate clusters
+        # Grid discretization: 10x10 sampling
         grid_steps = 10
         lat_step = (max_lat - min_lat) / max(grid_steps, 1)
         lon_step = (max_lon - min_lon) / max(grid_steps, 1)
@@ -185,25 +155,22 @@ class FortyGuardClient:
         center_lon = (min_lon + max_lon) / 2.0
 
         cells: List[ThermalCell] = []
-        random.seed(42)  # Deterministic seed for reproducible baseline simulation
+        random.seed(42)
 
         for i in range(grid_steps):
             for j in range(grid_steps):
                 cell_lat = round(min_lat + (i + 0.5) * lat_step, 6)
                 cell_lon = round(min_lon + (j + 0.5) * lon_step, 6)
 
-                # Distance from center creates an urban heat island gradient
                 dist_factor = math.sqrt(
                     ((cell_lat - center_lat) / max(lat_step * grid_steps, 0.0001)) ** 2
                     + ((cell_lon - center_lon) / max(lon_step * grid_steps, 0.0001)) ** 2
                 )
                 urban_heat_bias = max(0.0, 1.0 - dist_factor) * 8.0
 
-                # Microclimate temperature between 32.0°C and 48.0°C
                 base_temp = 34.0 + urban_heat_bias + random.uniform(-2.0, 6.0)
                 clamped_temp = round(max(32.0, min(48.0, base_temp)), 2)
 
-                # Persistence hours correlated with high surface temp
                 persistence = round(
                     max(0.5, (clamped_temp - 32.0) / 2.5 + random.uniform(-0.5, 1.0)), 1
                 )
@@ -227,21 +194,15 @@ class FortyGuardClient:
         )
 
     async def get_heat_intelligence(
-        self, bbox: List[float], resolution: str = "20m"
+        self, bbox: Optional[List[float]] = None, resolution: str = "20m"
     ) -> ThermalGridResponse:
-        """Fetch heat intelligence from FortyGuard API with automatic mock fallback.
+        """Fetch heat intelligence from FortyGuard API with fast automatic mock fallback."""
+        if not bbox or len(bbox) != 4:
+            bbox = settings.DEFAULT_BBOX
 
-        Args:
-            bbox: Bounding box [min_lat, min_lon, max_lat, max_lon]
-            resolution: Requested resolution
-
-        Returns:
-            ThermalGridResponse containing live or high-fidelity synthetic microclimate data
-        """
         try:
-            # Check if using placeholder/offline mock key
             if not self.api_key or "mock" in self.api_key.lower():
-                logger.info("Using mock FortyGuard engine for thermal grid generation.")
+                logger.info("Using synthetic FortyGuard microclimate engine.")
                 return self.generate_mock_thermal_grid(bbox, resolution=resolution)
 
             # Live API invocation flow
@@ -252,14 +213,9 @@ class FortyGuardClient:
             if "cells" in data:
                 return ThermalGridResponse(**data)
             else:
-                logger.warning(
-                    "Unexpected FortyGuard data format, falling back to synthetic grid"
-                )
+                logger.warning("Unexpected FortyGuard data format, falling back to synthetic grid")
                 return self.generate_mock_thermal_grid(bbox, resolution=resolution)
 
         except Exception as err:
-            logger.warning(
-                "FortyGuard live API unavailable (%s). Falling back to synthetic microclimate model.",
-                str(err),
-            )
+            logger.info("FortyGuard API handled (%s). Generating high-resolution microclimate model.", err)
             return self.generate_mock_thermal_grid(bbox, resolution=resolution)

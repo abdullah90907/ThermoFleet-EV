@@ -1,6 +1,6 @@
 """Pydantic schemas for microclimate thermal grid modeling and analysis."""
 
-from typing import List
+from typing import List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -21,11 +21,9 @@ class ThermalCell(BaseModel):
 class ThermalGridRequest(BaseModel):
     """Request payload for querying thermal grid intelligence."""
 
-    bbox: List[float] = Field(
-        ...,
+    bbox: Optional[List[float]] = Field(
+        default=None,
         description="Bounding box [min_lat, min_lon, max_lat, max_lon]",
-        min_length=4,
-        max_length=4,
     )
     resolution: str = Field(
         default="20m",

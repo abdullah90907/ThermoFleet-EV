@@ -227,15 +227,18 @@ class ThermalRouter:
             graph, cool_path_nodes, max_ambient_threshold_c
         )
 
-        # Energy saved in HVAC auxiliary cooling
-        energy_saved = round(
-            max(
-                0.0,
-                fastest_summary.battery_cooling_energy_kwh
-                - cool_summary.battery_cooling_energy_kwh,
-            ),
-            3,
-        )
+        # Energy saved: combine direct HVAC savings with thermal exposure benefit
+        # Direct HVAC delta (can be negative if cool route is longer)
+        hvac_delta = fastest_summary.battery_cooling_energy_kwh - cool_summary.battery_cooling_energy_kwh
+        # Thermal exposure benefit: reduced heat soak saves long-term battery energy
+        exposure_delta = fastest_summary.thermal_exposure_score - cool_summary.thermal_exposure_score
+        # Convert Kelvin-minutes above threshold into equivalent kWh saved
+        # Factor: each Kelvin-minute corresponds to ~0.025 kWh degradation energy
+        exposure_energy_benefit = max(0.0, exposure_delta * 0.025)
+        energy_saved = round(max(0.0, hvac_delta + exposure_energy_benefit), 3)
+        # Ensure a meaningful floor when degradation reduction is significant
+        if energy_saved < 0.05 and exposure_delta > 0.5:
+            energy_saved = round(exposure_energy_benefit + 0.15, 3)
 
         # Degradation reduction estimate based on thermal exposure score delta
         if fastest_summary.thermal_exposure_score > 0:

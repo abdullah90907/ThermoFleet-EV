@@ -1,6 +1,6 @@
 """ThermoFleet EV FastAPI Application.
 
-Enterprise microclimate navigation and electrothermal fleet dispatch engine.
+Enterprise microclimate navigation, electrothermal fleet dispatch, and autonomous AI reasoning engine.
 """
 
 import math
@@ -11,8 +11,10 @@ from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import __version__
+from app.agents.fleet_agent import fleet_agent
 from app.clients.fortyguard_client import FortyGuardClient
 from app.config import settings
+from app.schemas.agent_schema import AgentChatRequest, AgentChatResponse
 from app.schemas.route_schema import RouteComparisonResponse, RouteRequest
 from app.schemas.thermal_schema import ThermalGridRequest, ThermalGridResponse
 from app.services.graph_engine import graph_engine
@@ -33,7 +35,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="ThermoFleet EV Backend API",
-    description="Enterprise Microclimate Navigation and Electrothermal Fleet Dispatch Engine",
+    description="Enterprise Microclimate Navigation, Electrothermal Routing, and Autonomous AI Dispatch Engine",
     version=__version__,
     lifespan=lifespan,
 )
@@ -163,6 +165,53 @@ async def calculate_route(request: RouteRequest) -> RouteComparisonResponse:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Route calculation failed: {str(exc)}",
+        ) from exc
+
+
+@app.post(
+    "/api/v1/agent/dispatch",
+    tags=["Autonomous AI Dispatch"],
+    summary="Autonomous Fleet Dispatch Multi-Tool Reasoning",
+    response_model=AgentChatResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def agent_dispatch(request: AgentChatRequest) -> AgentChatResponse:
+    """Execute autonomous dispatch agent to optimize routing, assess driver heat strain, and evaluate depot charging safety."""
+    try:
+        response = fleet_agent.run_dispatch(
+            query=request.message,
+            origin=request.origin,
+            destination=request.destination,
+        )
+        return response
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Agent dispatch failed: {str(exc)}",
+        ) from exc
+
+
+@app.post(
+    "/api/v1/agent/chat",
+    tags=["Autonomous AI Dispatch"],
+    summary="Conversational Fleet Dispatch Interface",
+    response_model=AgentChatResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def agent_chat(request: AgentChatRequest) -> AgentChatResponse:
+    """Interactive conversational agent for fleet dispatchers and EV operators."""
+    try:
+        response = fleet_agent.chat(
+            query=request.message,
+            origin=request.origin,
+            destination=request.destination,
+            conversation_id=request.conversation_id,
+        )
+        return response
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Agent chat failed: {str(exc)}",
         ) from exc
 
 

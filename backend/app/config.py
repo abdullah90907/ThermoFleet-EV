@@ -3,7 +3,7 @@
 Loads environment variables using Pydantic Settings with support for .env files.
 """
 
-from typing import List
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     # FortyGuard API
     FORTYGUARD_API_KEY: str = "mock_fortyguard_api_key"
     FORTYGUARD_BASE_URL: str = "https://api.fortyguard.com/v1"
+
+    # Groq / LLM Configuration
+    GROQ_API_KEY: Optional[str] = None
+    GROQ_MODEL: str = "llama-3.3-70b-versatile"
 
     # Microclimate & Fleet Defaults
     DEFAULT_CITY: str = "Phoenix, AZ"
