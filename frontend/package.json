@@ -9,6 +9,11 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@deck.gl/core": "^10.0.0",
+    "@deck.gl/geo-layers": "^10.0.0",
+    "@deck.gl/layers": "^10.0.0",
+    "@deck.gl/mapbox": "^10.0.0",
+    "h3-js": "^4.5.0",
     "lucide-react": "^1.37.0",
     "maplibre-gl": "^6.6.0",
     "next": "16.3.3",

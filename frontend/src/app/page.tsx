@@ -1,6 +1,13 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useMemo,
+  useSyncExternalStore,
+} from "react";
 import dynamic from "next/dynamic";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -14,10 +21,10 @@ import {
 } from "@/lib/api";
 import type {
   Coordinate,
+  DataSource,
   ThermalCell,
   RouteComparisonResponse,
   FleetVehicle,
-  DeliveryStop,
 } from "@/types";
 
 const MapCanvas = dynamic(() => import("@/components/MapCanvas"), {
@@ -26,37 +33,49 @@ const MapCanvas = dynamic(() => import("@/components/MapCanvas"), {
     <div className="flex h-full w-full items-center justify-center bg-slate-950 text-cyan-400">
       <div className="flex items-center gap-2">
         <div className="h-4 w-4 animate-spin rounded-full border-2 border-cyan-400 border-t-transparent" />
-        <span>Initializing 20m Thermal Engine...</span>
+        <span>Initializing 3D Thermal Engine...</span>
       </div>
     </div>
   ),
 });
 
+const emptySubscribe = () => () => {};
+function useIsClient(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+}
+
 /* ── Constants ─────────────────────────────────────────────────── */
+const DEFAULT_CITY = "Phoenix, AZ";
 const DEFAULT_PHOENIX_BBOX = [33.440, -112.085, 33.475, -112.045];
 const DEFAULT_ORIGIN: Coordinate = { latitude: 33.4484, longitude: -112.0740 };
 const DEFAULT_DESTINATION: Coordinate = { latitude: 33.4684, longitude: -112.0540 };
 
 /* ── Solar Diurnal Curve ──────────────────────────────────────── */
 function solarFactor(hour: number): number {
-  // Realistic parabolic solar intensity: peak at 14:00, trough at 08:00/18:00
-  // Returns multiplier 0.6 → 1.0 → 0.7
   const peakHour = 14;
-  const x = (hour - peakHour) / 6; // normalise to -1..+0.67
+  const x = (hour - peakHour) / 6;
   return Math.max(0.55, 1.0 - 0.45 * x * x);
 }
 
 function applyDiurnalShift(baseCells: ThermalCell[], hour: number): ThermalCell[] {
   const factor = solarFactor(hour);
-  const baseline = solarFactor(13); // data was captured near noon
+  const baseline = solarFactor(13);
   const ratio = factor / baseline;
-  return baseCells.map((c) => ({
-    ...c,
-    temperature_c: parseFloat((c.temperature_c * ratio).toFixed(1)),
-  }));
+  return baseCells.map((c) => {
+    const shiftedTemp = parseFloat((c.temperature_c * ratio).toFixed(1));
+    return {
+      ...c,
+      temperature_c: shiftedTemp,
+      exceedance_flag: shiftedTemp >= 40.0,
+    };
+  });
 }
 
-/* ── Fleet Simulation ─────────────────────────────────────────── */
+/* ── Fleet Baseline ───────────────────────────────────────────── */
 const INITIAL_FLEET: FleetVehicle[] = [
   {
     id: "van-401",
@@ -119,9 +138,12 @@ const INITIAL_FLEET: FleetVehicle[] = [
 
 /* ── Component ─────────────────────────────────────────────────── */
 export default function Home() {
+  const isClient = useIsClient();
+
   /* ── Core State ──────────────────────────────────────────────── */
-  const [mounted, setMounted] = useState(false);
   const [apiOnline, setApiOnline] = useState(false);
+  const [dataSource, setDataSource] = useState<DataSource>("OFFLINE");
+  const [cityKey, setCityKey] = useState<string>(DEFAULT_CITY);
   const [baseThermalCells, setBaseThermalCells] = useState<ThermalCell[]>([]);
   const [routeData, setRouteData] = useState<RouteComparisonResponse | null>(null);
   const [origin, setOrigin] = useState<Coordinate>(DEFAULT_ORIGIN);
@@ -129,45 +151,65 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [routeDrawerOpen, setRouteDrawerOpen] = useState(false);
+
   const hasInitialized = useRef(false);
+  const timeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /* ── Fleet & Time State ──────────────────────────────────────── */
-  const [fleetVehicles, setFleetVehicles] = useState<FleetVehicle[]>(INITIAL_FLEET);
+  const [fleetVehicles] = useState<FleetVehicle[]>(INITIAL_FLEET);
   const [selectedVehicle, setSelectedVehicle] = useState<string | null>("van-401");
-  const [timeOfDay, setTimeOfDay] = useState<number>(13.0); // 1 PM default
+  const [timeOfDay, setTimeOfDay] = useState<number>(13.0);
 
-  /* ── Derived: apply diurnal shift to thermal cells ──────────── */
   const thermalCells = useMemo(
     () => applyDiurnalShift(baseThermalCells, timeOfDay),
     [baseThermalCells, timeOfDay],
   );
-
-  useEffect(() => { setMounted(true); }, []);
 
   /* ── Health check poll ───────────────────────────────────────── */
   useEffect(() => {
     let active = true;
     const check = async () => {
       try {
-        await fetchHealth();
-        if (active) setApiOnline(true);
+        const health = await fetchHealth();
+        if (!active) return;
+        setApiOnline(true);
+        if (health.data_source) {
+          setDataSource(health.data_source);
+        }
       } catch {
-        if (active) setApiOnline(false);
+        if (!active) return;
+        setApiOnline(false);
+        setDataSource("OFFLINE");
       }
     };
     check();
-    const id = setInterval(check, 10000);
-    return () => { active = false; clearInterval(id); };
+    const id = setInterval(check, 15000);
+    return () => {
+      active = false;
+      clearInterval(id);
+    };
+  }, []);
+
+  /* ── Cleanup debounce timer on unmount ───────────────────────── */
+  useEffect(() => {
+    return () => {
+      if (timeDebounceRef.current) {
+        clearTimeout(timeDebounceRef.current);
+      }
+    };
   }, []);
 
   /* ── Route Calculation ───────────────────────────────────────── */
   const executeRouteCalculation = useCallback(
-    async (startCoord: Coordinate, endCoord: Coordinate) => {
+    async (startCoord: Coordinate, endCoord: Coordinate, hour?: number) => {
       setLoading(true);
       try {
-        const result = await calculateRoute(startCoord, endCoord, 75.0, 35.0);
+        const result = await calculateRoute(startCoord, endCoord, 75.0, 35.0, hour);
         if (result && result.fastest_route && result.cool_route) {
           setRouteData(result);
+          if (result.data_source) {
+            setDataSource(result.data_source);
+          }
         }
       } catch (err) {
         console.warn("Route calculation failed:", err);
@@ -179,11 +221,14 @@ export default function Home() {
   );
 
   /* ── Thermal Grid Fetch ──────────────────────────────────────── */
-  const executeThermalGridFetch = useCallback(async (bbox: number[]) => {
+  const executeThermalGridFetch = useCallback(async (bbox: number[], city?: string) => {
     try {
-      const grid = await fetchThermalGrid(bbox);
+      const grid = await fetchThermalGrid(bbox, city);
       if (grid && grid.cells && grid.cells.length > 0) {
         setBaseThermalCells(grid.cells);
+        if (grid.data_source) {
+          setDataSource(grid.data_source);
+        }
       }
     } catch (err) {
       console.warn("Thermal grid fetch error:", err);
@@ -192,94 +237,51 @@ export default function Home() {
 
   /* ── Auto-trigger on mount ──────────────────────────────────── */
   useEffect(() => {
-    if (!mounted || hasInitialized.current) return;
+    if (!isClient || hasInitialized.current) return;
     hasInitialized.current = true;
-    executeThermalGridFetch(DEFAULT_PHOENIX_BBOX);
-    executeRouteCalculation(DEFAULT_ORIGIN, DEFAULT_DESTINATION);
-  }, [mounted, executeThermalGridFetch, executeRouteCalculation]);
-
-  /* ── Fleet animation loop (60fps) ───────────────────────────── */
-  useEffect(() => {
-    if (!mounted) return;
-    let raf: number;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      const dt = (now - lastTime) / 1000; // delta seconds
-      lastTime = now;
-
-      setFleetVehicles((prev) =>
-        prev.map((v) => {
-          if (v.status !== "en-route") return v;
-
-          // Simulate movement: small positional drift
-          const driftLng = (Math.sin(now / 2000 + v.id.charCodeAt(4)) * 0.00002 * dt * 60);
-          const driftLat = (Math.cos(now / 3000 + v.id.charCodeAt(4)) * 0.000015 * dt * 60);
-
-          // Battery temp fluctuation based on solar curve
-          const tempDrift = Math.sin(now / 5000 + v.id.charCodeAt(4) * 0.5) * 0.02;
-          const solarBoost = solarFactor(timeOfDay) * 0.3;
-
-          return {
-            ...v,
-            currentPosition: {
-              latitude: v.currentPosition.latitude + driftLat,
-              longitude: v.currentPosition.longitude + driftLng,
-            },
-            batteryTemp: parseFloat(
-              Math.max(28, Math.min(48, v.batteryTemp + tempDrift + solarBoost * dt)).toFixed(1)
-            ),
-            hvacPowerKw: parseFloat(
-              Math.max(0.5, v.hvacPowerKw + Math.sin(now / 4000) * 0.01).toFixed(1)
-            ),
-            batterySoc: parseFloat(
-              Math.max(10, v.batterySoc - dt * 0.005).toFixed(1)
-            ),
-          };
-        })
-      );
-
-      raf = requestAnimationFrame(tick);
-    };
-
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [mounted, timeOfDay]);
+    executeThermalGridFetch(DEFAULT_PHOENIX_BBOX, DEFAULT_CITY);
+    executeRouteCalculation(DEFAULT_ORIGIN, DEFAULT_DESTINATION, 13);
+  }, [isClient, executeThermalGridFetch, executeRouteCalculation]);
 
   /* ── Marker Drag ─────────────────────────────────────────────── */
   const handleMarkerDrag = useCallback(
     (type: "origin" | "destination", coord: Coordinate) => {
       if (type === "origin") {
         setOrigin(coord);
-        executeRouteCalculation(coord, destination);
+        executeRouteCalculation(coord, destination, Math.round(timeOfDay));
       } else {
         setDestination(coord);
-        executeRouteCalculation(origin, coord);
+        executeRouteCalculation(origin, coord, Math.round(timeOfDay));
       }
     },
-    [origin, destination, executeRouteCalculation],
+    [origin, destination, timeOfDay, executeRouteCalculation],
   );
 
   /* ── City Selector ───────────────────────────────────────────── */
   const handleSelectCity = useCallback(
-    (lat: number, lng: number) => {
+    (lat: number, lng: number, label: string) => {
       const newOrigin = { latitude: lat, longitude: lng };
-      const newDest = { latitude: lat + 0.020, longitude: lng + 0.020 };
+      const newDest = { latitude: lat + 0.02, longitude: lng + 0.02 };
       const newBbox = [lat - 0.025, lng - 0.025, lat + 0.025, lng + 0.025];
+      setCityKey(label);
       setOrigin(newOrigin);
       setDestination(newDest);
-      executeThermalGridFetch(newBbox);
-      executeRouteCalculation(newOrigin, newDest);
+      executeThermalGridFetch(newBbox, label);
+      executeRouteCalculation(newOrigin, newDest, Math.round(timeOfDay));
     },
-    [executeThermalGridFetch, executeRouteCalculation],
+    [executeThermalGridFetch, executeRouteCalculation, timeOfDay],
   );
 
-  /* ── Time change handler (triggers re-route) ────────────────── */
+  /* ── Debounced Time Slider (350ms) ───────────────────────────── */
   const handleTimeChange = useCallback(
     (hour: number) => {
       setTimeOfDay(hour);
-      // Re-calculate route with thermal shift at new time
-      executeRouteCalculation(origin, destination);
+      if (timeDebounceRef.current) {
+        clearTimeout(timeDebounceRef.current);
+      }
+      timeDebounceRef.current = setTimeout(() => {
+        executeRouteCalculation(origin, destination, Math.round(hour));
+      }, 350);
     },
     [origin, destination, executeRouteCalculation],
   );
@@ -290,13 +292,18 @@ export default function Home() {
   }, []);
 
   /* ── Hydration Guard ─────────────────────────────────────────── */
-  if (!mounted) {
+  if (!isClient) {
     return (
-      <div className="flex h-screen w-screen items-center justify-center bg-slate-950 text-cyan-400" suppressHydrationWarning>
+      <div
+        className="flex h-screen w-screen items-center justify-center bg-slate-950 text-cyan-400"
+        suppressHydrationWarning
+      >
         <div className="flex flex-col items-center gap-3">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-cyan-400 border-t-transparent" />
           <span className="text-sm font-medium">Initializing ThermoFleet Command Center…</span>
-          <span className="text-[10px] text-slate-500">Loading 20m thermal mesh · Fleet telemetry · Dispatch agent</span>
+          <span className="text-[10px] text-slate-500">
+            Loading 3D H3 thermal mesh · Fleet telemetry · Dispatch agent
+          </span>
         </div>
       </div>
     );
@@ -308,10 +315,14 @@ export default function Home() {
       className="relative flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100"
       suppressHydrationWarning
     >
-      <Navbar apiOnline={apiOnline} onSelectCity={handleSelectCity} />
+      <Navbar
+        apiOnline={apiOnline}
+        dataSource={dataSource}
+        onSelectCity={handleSelectCity}
+      />
 
       <main className="relative flex-1 overflow-hidden" suppressHydrationWarning>
-        {/* Map */}
+        {/* 3D Map + deck.gl H3 Thermal Layer */}
         <MapCanvas
           thermalCells={thermalCells}
           routeData={routeData}
@@ -319,6 +330,8 @@ export default function Home() {
           destination={destination}
           fleetVehicles={fleetVehicles}
           selectedVehicle={selectedVehicle}
+          cityKey={cityKey}
+          timeOfDay={timeOfDay}
           onMarkerDrag={handleMarkerDrag}
           onSelectVehicle={handleSelectVehicle}
         />

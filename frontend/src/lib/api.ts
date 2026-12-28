@@ -21,28 +21,42 @@ async function request<T>(
 /* ── Endpoint wrappers ───────────────────────────────────────── */
 
 import type {
+  HealthResponse,
   ThermalGridResponse,
+  ThermalForecastResponse,
   RouteComparisonResponse,
   AgentChatRequest,
   AgentChatResponse,
   Coordinate,
 } from "@/types";
 
-export async function fetchHealth(): Promise<{
-  status: string;
-  version: string;
-  service: string;
-}> {
+export async function fetchHealth(): Promise<HealthResponse> {
   return request("/api/v1/health");
 }
 
 export async function fetchThermalGrid(
   bbox?: number[],
+  city?: string,
 ): Promise<ThermalGridResponse> {
+  const payload: Record<string, unknown> = {};
+  if (bbox) {
+    payload.bbox = bbox;
+    payload.resolution = "20m";
+  }
+  if (city) {
+    payload.city = city;
+  }
   return request("/api/v1/thermal/test-grid", {
     method: "POST",
-    body: JSON.stringify(bbox ? { bbox, resolution: "20m" } : {}),
+    body: JSON.stringify(payload),
   });
+}
+
+export async function fetchThermalForecast(
+  city = "Phoenix",
+): Promise<ThermalForecastResponse> {
+  const params = new URLSearchParams({ city });
+  return request(`/api/v1/thermal/forecast?${params.toString()}`);
 }
 
 export async function calculateRoute(
@@ -50,15 +64,20 @@ export async function calculateRoute(
   destination: Coordinate,
   vehicleBattery = 75.0,
   maxThreshold = 35.0,
+  hour?: number,
 ): Promise<RouteComparisonResponse> {
+  const body: Record<string, unknown> = {
+    origin,
+    destination,
+    vehicle_battery_kwh: vehicleBattery,
+    max_ambient_threshold_c: maxThreshold,
+  };
+  if (typeof hour === "number" && Number.isFinite(hour)) {
+    body.hour = Math.max(0, Math.min(23, Math.round(hour)));
+  }
   return request("/api/v1/route/calculate", {
     method: "POST",
-    body: JSON.stringify({
-      origin,
-      destination,
-      vehicle_battery_kwh: vehicleBattery,
-      max_ambient_threshold_c: maxThreshold,
-    }),
+    body: JSON.stringify(body),
   });
 }
 

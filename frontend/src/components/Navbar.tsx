@@ -9,9 +9,12 @@ import {
   MapPin,
 } from "lucide-react";
 
+import type { DataSource } from "@/types";
+
 interface NavbarProps {
   apiOnline: boolean;
-  onSelectCity?: (lat: number, lng: number) => void;
+  dataSource?: DataSource;
+  onSelectCity?: (lat: number, lng: number, label: string) => void;
 }
 
 /* ── Brand SVG Icons ──────────────────────────────────────────── */
@@ -37,7 +40,45 @@ const cityPresets = [
   { label: "Scottsdale, AZ", lat: 33.4942, lng: -111.9261 },
 ];
 
-export default function Navbar({ apiOnline, onSelectCity }: NavbarProps) {
+export default function Navbar({
+  apiOnline,
+  dataSource = "OFFLINE",
+  onSelectCity,
+}: NavbarProps) {
+  const effectiveSource: DataSource = apiOnline ? dataSource : "OFFLINE";
+
+  const statusMeta =
+    effectiveSource === "LIVE"
+      ? {
+          dot: "bg-emerald-500",
+          pulse: "bg-emerald-400 pulse-dot",
+          text: "text-emerald-400",
+          label: "LIVE",
+          badgeBg: "border-emerald-500/30 bg-emerald-500/10",
+        }
+      : effectiveSource === "SIM"
+      ? {
+          dot: "bg-amber-500",
+          pulse: "bg-amber-400",
+          text: "text-amber-400",
+          label: "SIM",
+          badgeBg: "border-amber-500/30 bg-amber-500/10",
+        }
+      : effectiveSource === "FALLBACK"
+      ? {
+          dot: "bg-orange-500",
+          pulse: "bg-orange-400",
+          text: "text-orange-400",
+          label: "FALLBACK",
+          badgeBg: "border-orange-500/30 bg-orange-500/10",
+        }
+      : {
+          dot: "bg-red-500",
+          pulse: "",
+          text: "text-red-400",
+          label: "Offline",
+          badgeBg: "border-red-500/30 bg-red-500/10",
+        };
   return (
     <nav className="glass relative z-50 flex items-center justify-between border-b border-slate-800/80 px-5 py-2.5"
          style={{ borderRadius: 0 }}>
@@ -70,7 +111,7 @@ export default function Navbar({ apiOnline, onSelectCity }: NavbarProps) {
               const idx = parseInt(e.target.value, 10);
               const city = cityPresets[idx];
               if (city && onSelectCity) {
-                onSelectCity(city.lat, city.lng);
+                onSelectCity(city.lat, city.lng, city.label);
               }
             }}
           >
@@ -82,24 +123,30 @@ export default function Navbar({ apiOnline, onSelectCity }: NavbarProps) {
           </select>
         </div>
 
-        {/* API Status */}
-        <div className="flex items-center gap-2">
+        {/* API & Data Source Status */}
+        <div
+          className={`flex items-center gap-2 rounded-full border px-2.5 py-1 ${statusMeta.badgeBg}`}
+        >
           {apiOnline ? (
             <>
               <div className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75 pulse-dot" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                <span
+                  className={`absolute inline-flex h-full w-full rounded-full opacity-75 ${statusMeta.pulse}`}
+                />
+                <span
+                  className={`relative inline-flex h-2 w-2 rounded-full ${statusMeta.dot}`}
+                />
               </div>
-              <Wifi className="h-3.5 w-3.5 text-emerald-400" />
-              <span className="text-[11px] font-medium text-emerald-400">
-                FortyGuard LIVE
+              <Wifi className={`h-3.5 w-3.5 ${statusMeta.text}`} />
+              <span className={`text-[11px] font-semibold tracking-wide ${statusMeta.text}`}>
+                {statusMeta.label}
               </span>
             </>
           ) : (
             <>
               <span className="inline-flex h-2 w-2 rounded-full bg-red-500" />
               <WifiOff className="h-3.5 w-3.5 text-red-400" />
-              <span className="text-[11px] font-medium text-red-400">
+              <span className="text-[11px] font-semibold text-red-400">
                 Offline
               </span>
             </>

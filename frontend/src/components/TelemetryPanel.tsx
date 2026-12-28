@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState, useRef, useCallback } from "react";
+import React, { useEffect, useState, useRef, useSyncExternalStore } from "react";
 import {
   Thermometer,
   BatteryCharging,
@@ -10,7 +10,6 @@ import {
   Loader2,
   Truck,
   Sun,
-  Zap,
   Gauge,
   Activity,
   Snowflake,
@@ -30,6 +29,15 @@ interface TelemetryPanelProps {
   onTimeChange: (hour: number) => void;
 }
 
+const emptySubscribe = () => () => {};
+function useIsClient(): boolean {
+  return useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+}
+
 /* ── Animated Value ────────────────────────────────────────────── */
 function AnimatedValue({
   value,
@@ -43,32 +51,37 @@ function AnimatedValue({
   prefix?: string;
 }) {
   const [display, setDisplay] = useState(value);
-  const [mounted, setMounted] = useState(false);
+  const currentRef = useRef(value);
   const raf = useRef<number | null>(null);
-
-  useEffect(() => { setMounted(true); }, []);
+  const isClient = useIsClient();
 
   useEffect(() => {
-    if (!mounted) return;
-    const start = display;
+    if (!isClient) return;
+    const start = currentRef.current;
     const diff = value - start;
+    if (Math.abs(diff) < 1e-6) return;
     const duration = 500;
     const t0 = performance.now();
     const tick = (now: number) => {
       const elapsed = now - t0;
       const progress = Math.min(elapsed / duration, 1);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplay(start + diff * eased);
+      const next = start + diff * eased;
+      currentRef.current = next;
+      setDisplay(next);
       if (progress < 1) raf.current = requestAnimationFrame(tick);
     };
     raf.current = requestAnimationFrame(tick);
-    return () => { if (raf.current) cancelAnimationFrame(raf.current); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, mounted]);
+    return () => {
+      if (raf.current) cancelAnimationFrame(raf.current);
+    };
+  }, [value, isClient]);
 
   return (
     <span className="mono animate-count" suppressHydrationWarning>
-      {prefix}{display.toFixed(decimals)}{suffix}
+      {prefix}
+      {display.toFixed(decimals)}
+      {suffix}
     </span>
   );
 }
@@ -163,10 +176,9 @@ export default function TelemetryPanel({
   timeOfDay,
   onTimeChange,
 }: TelemetryPanelProps) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  const isClient = useIsClient();
 
-  if (!mounted) {
+  if (!isClient) {
     return (
       <div className="glass px-4 py-6 text-center">
         <div className="flex items-center justify-center gap-2 text-cyan-400 text-xs font-medium">
