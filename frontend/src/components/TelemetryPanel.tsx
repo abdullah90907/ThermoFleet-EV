@@ -1,23 +1,23 @@
 "use client";
 
-import React, { useEffect, useState, useRef, useSyncExternalStore } from "react";
+import React from "react";
 import {
-  Thermometer,
-  BatteryCharging,
-  Timer,
-  ShieldCheck,
-  TrendingDown,
-  Loader2,
-  Truck,
-  Sun,
-  Gauge,
-  Activity,
-  Snowflake,
-  MapPin,
-} from "lucide-react";
-import type { RouteComparisonResponse, FleetVehicle, ThermalCell } from "@/types";
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { Loader2, Sun } from "lucide-react";
+import type {
+  FleetVehicle,
+  RouteComparisonResponse,
+  ThermalCell,
+  ThermalForecastResponse,
+} from "@/types";
 
-/* ── Props ─────────────────────────────────────────────────────── */
 interface TelemetryPanelProps {
   routeData: RouteComparisonResponse | null;
   loading: boolean;
@@ -25,147 +25,33 @@ interface TelemetryPanelProps {
   selectedVehicle: string | null;
   onSelectVehicle: (id: string) => void;
   thermalCells: ThermalCell[];
-  timeOfDay: number; // 8–18 float
+  timeOfDay: number;
   onTimeChange: (hour: number) => void;
+  forecast: ThermalForecastResponse | null;
+  forecastLoading: boolean;
+  heatwaveReplay: boolean;
 }
 
-const emptySubscribe = () => () => {};
-function useIsClient(): boolean {
-  return useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false,
-  );
-}
-
-/* ── Animated Value ────────────────────────────────────────────── */
-function AnimatedValue({
-  value,
-  decimals = 1,
-  suffix = "",
-  prefix = "",
-}: {
-  value: number;
-  decimals?: number;
-  suffix?: string;
-  prefix?: string;
-}) {
-  const [display, setDisplay] = useState(value);
-  const currentRef = useRef(value);
-  const raf = useRef<number | null>(null);
-  const isClient = useIsClient();
-
-  useEffect(() => {
-    if (!isClient) return;
-    const start = currentRef.current;
-    const diff = value - start;
-    if (Math.abs(diff) < 1e-6) return;
-    const duration = 500;
-    const t0 = performance.now();
-    const tick = (now: number) => {
-      const elapsed = now - t0;
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      const next = start + diff * eased;
-      currentRef.current = next;
-      setDisplay(next);
-      if (progress < 1) raf.current = requestAnimationFrame(tick);
-    };
-    raf.current = requestAnimationFrame(tick);
-    return () => {
-      if (raf.current) cancelAnimationFrame(raf.current);
-    };
-  }, [value, isClient]);
-
-  return (
-    <span className="mono animate-count" suppressHydrationWarning>
-      {prefix}
-      {display.toFixed(decimals)}
-      {suffix}
-    </span>
-  );
-}
-
-/* ── Metric Card ──────────────────────────────────────────────── */
-function MetricCard({
-  icon,
-  label,
-  children,
-  accent = "cyan",
-}: {
-  icon: React.ReactNode;
-  label: string;
-  children: React.ReactNode;
-  accent?: "cyan" | "emerald" | "amber" | "red" | "magenta";
-}) {
-  const borderMap: Record<string, string> = {
-    cyan: "hover:border-cyan-500/40",
-    emerald: "hover:border-emerald-500/40",
-    amber: "hover:border-amber-500/40",
-    red: "hover:border-red-500/40",
-    magenta: "hover:border-fuchsia-500/40",
-  };
-  const glowMap: Record<string, string> = {
-    cyan: "hover:shadow-[0_0_12px_rgba(6,182,212,0.12)]",
-    emerald: "hover:shadow-[0_0_12px_rgba(16,185,129,0.12)]",
-    amber: "hover:shadow-[0_0_12px_rgba(245,158,11,0.12)]",
-    red: "hover:shadow-[0_0_12px_rgba(239,68,68,0.12)]",
-    magenta: "hover:shadow-[0_0_12px_rgba(224,64,251,0.12)]",
-  };
-
-  return (
-    <div className={`glass-sm flex items-center gap-3 px-3 py-2.5 transition-all ${borderMap[accent]} ${glowMap[accent]}`}>
-      <div className="flex-shrink-0 text-slate-500">{icon}</div>
-      <div className="flex flex-col">
-        <span className="text-[9px] font-medium uppercase tracking-wider text-slate-500">{label}</span>
-        <span className="text-sm font-bold text-white">{children}</span>
-      </div>
-    </div>
-  );
-}
-
-/* ── Mini Gauge Arc (SVG) ─────────────────────────────────────── */
-function GaugeArc({ value, max, label, color }: { value: number; max: number; label: string; color: string }) {
-  const pct = Math.min(value / max, 1);
-  const circumference = Math.PI * 50;
-  const offset = circumference * (1 - pct);
-
-  return (
-    <div className="flex flex-col items-center gap-1">
-      <svg width="56" height="32" viewBox="0 0 100 55">
-        <path
-          d="M 5 50 A 45 45 0 0 1 95 50"
-          fill="none"
-          stroke="rgba(51,65,85,0.4)"
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <path
-          d="M 5 50 A 45 45 0 0 1 95 50"
-          fill="none"
-          stroke={color}
-          strokeWidth="6"
-          strokeLinecap="round"
-          strokeDasharray={`${circumference}`}
-          strokeDashoffset={offset}
-          className="gauge-arc"
-          style={{ filter: `drop-shadow(0 0 4px ${color})` }}
-        />
-      </svg>
-      <span className="mono text-[10px] font-bold" style={{ color }}>{value.toFixed(1)}°C</span>
-      <span className="text-[8px] text-slate-500">{label}</span>
-    </div>
-  );
-}
-
-/* ── Solar Curve Factor ───────────────────────────────────────── */
-function solarLabel(hour: number): string {
+function formatHour(hour: number): string {
   const h = Math.floor(hour);
   const m = Math.floor((hour - h) * 60);
   return `${h.toString().padStart(2, "0")}:${m.toString().padStart(2, "0")}`;
 }
 
-/* ── Main Panel ───────────────────────────────────────────────── */
+function formatTime(s: number): string {
+  const min = Math.floor(s / 60);
+  const sec = Math.round(s % 60);
+  return min > 0 ? `${min}m ${sec}s` : `${sec}s`;
+}
+
+interface ForecastChartDatum {
+  hour: string;
+  p10: number;
+  p50: number;
+  band: number;
+  p90: number;
+}
+
 export default function TelemetryPanel({
   routeData,
   loading,
@@ -175,286 +61,321 @@ export default function TelemetryPanel({
   thermalCells,
   timeOfDay,
   onTimeChange,
+  forecast,
+  forecastLoading,
+  heatwaveReplay,
 }: TelemetryPanelProps) {
-  const isClient = useIsClient();
+  const avgSurfaceTemp =
+    thermalCells.length > 0
+      ? thermalCells.reduce((s, c) => s + c.temperature_c, 0) / thermalCells.length
+      : 0;
+  const maxSurfaceTemp =
+    thermalCells.length > 0
+      ? Math.max(...thermalCells.map((c) => c.temperature_c))
+      : 0;
+  const ambientTemp = avgSurfaceTemp > 0 ? Math.max(-5, avgSurfaceTemp - 4.5) : 0;
 
-  if (!isClient) {
-    return (
-      <div className="glass px-4 py-6 text-center">
-        <div className="flex items-center justify-center gap-2 text-cyan-400 text-xs font-medium">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          <span>Synchronizing Telemetry HUD…</span>
-        </div>
-      </div>
-    );
-  }
+  const energySaved = routeData?.energy_saved_kwh ?? 0;
+  const stressReduction = routeData?.degradation_reduction_percent ?? 0;
+  const highStress = maxSurfaceTemp > 35;
 
-  // Computed values
-  const avgGroundTemp = thermalCells.length > 0
-    ? thermalCells.reduce((s, c) => s + c.temperature_c, 0) / thermalCells.length
-    : 0;
-  const maxGroundTemp = thermalCells.length > 0
-    ? Math.max(...thermalCells.map((c) => c.temperature_c))
-    : 0;
-  const ambientRooftop = avgGroundTemp > 0 ? avgGroundTemp - 6.5 : 0;
-  const activeVans = fleetVehicles.filter((v) => v.status === "en-route").length;
-  const totalHvacSaved = routeData ? routeData.energy_saved_kwh * fleetVehicles.length : 0;
-
-  const selectedVan = fleetVehicles.find((v) => v.id === selectedVehicle) || null;
+  const chartData: ForecastChartDatum[] = (forecast?.forecast ?? []).map((pt) => {
+    const offset = heatwaveReplay ? Math.max(0, 44 - pt.p50) * 0.65 : 0;
+    const p10 = parseFloat((pt.p10 + offset).toFixed(1));
+    const p50 = parseFloat((pt.p50 + offset).toFixed(1));
+    const p90 = parseFloat((pt.p90 + offset).toFixed(1));
+    return {
+      hour: pt.hour,
+      p10,
+      p50,
+      band: parseFloat(Math.max(0, p90 - p10).toFixed(1)),
+      p90,
+    };
+  });
 
   return (
-    <div className="glass flex flex-col gap-1.5 p-3 max-h-[calc(100vh-140px)] overflow-y-auto" suppressHydrationWarning>
-      {/* Header */}
-      <div className="mb-0.5 flex items-center justify-between px-1">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-cyan-500">
-          Telemetry HUD
-        </span>
-        <span className="glass-sm px-2 py-0.5 text-[9px] font-semibold text-emerald-400 pulse-live">
-          LIVE
-        </span>
+    <aside className="flex h-full w-[340px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-white/[0.08] bg-[#111114] p-4 text-[#F4F4F5]">
+      {/* Section: KPI Metrics */}
+      <div>
+        <div className="mb-2 flex items-center justify-between">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+            Thermal Telemetry
+          </h2>
+          {heatwaveReplay && (
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-400">
+              44°C Replay
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+              Ambient
+            </div>
+            <div
+              className={`mt-1 font-mono text-xl font-semibold tabular-nums ${
+                ambientTemp > 35 ? "text-amber-400" : "text-[#F4F4F5]"
+              }`}
+            >
+              {ambientTemp.toFixed(1)}°C
+            </div>
+          </div>
+
+          <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+              Peak Surface
+            </div>
+            <div
+              className={`mt-1 font-mono text-xl font-semibold tabular-nums ${
+                maxSurfaceTemp >= 40
+                  ? "text-red-400"
+                  : maxSurfaceTemp > 35
+                  ? "text-amber-400"
+                  : "text-[#F4F4F5]"
+              }`}
+            >
+              {maxSurfaceTemp.toFixed(1)}°C
+            </div>
+          </div>
+
+          <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+              Energy Saved
+            </div>
+            <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-emerald-400">
+              {energySaved.toFixed(3)}
+              <span className="ml-1 text-[11px] font-normal text-[#A1A1AA]">kWh</span>
+            </div>
+          </div>
+
+          <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+            <div className="text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+              Battery Stress
+            </div>
+            <div className="mt-1 flex items-baseline gap-1.5 font-mono text-xl font-semibold tabular-nums">
+              <span className={stressReduction > 0 ? "text-emerald-400" : "text-[#F4F4F5]"}>
+                -{stressReduction.toFixed(1)}%
+              </span>
+            </div>
+            <div
+              className={`mt-0.5 text-[10px] ${
+                highStress ? "text-amber-400" : "text-[#A1A1AA]"
+              }`}
+            >
+              {highStress ? "High load (>35°C)" : "Nominal range"}
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* ── Time of Day Slider ──────────────────────────────────── */}
-      <div className="glass-sm px-3 py-2.5">
-        <div className="mb-1.5 flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <Sun className="h-3.5 w-3.5 text-amber-400" />
-            <span className="text-[9px] font-medium uppercase tracking-wider text-slate-500">
-              Solar Time
-            </span>
+      {/* Section: Solar Time Scrubber */}
+      <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#A1A1AA]">
+            <Sun className="h-3.5 w-3.5 text-[#A1A1AA]" />
+            <span>Solar Hour</span>
           </div>
-          <span className="mono text-xs font-bold text-amber-400" style={{ textShadow: "0 0 8px rgba(245,158,11,0.5)" }}>
-            {solarLabel(timeOfDay)}
+          <span className="font-mono text-[12px] font-semibold tabular-nums text-[#F4F4F5]">
+            {formatHour(timeOfDay)}
           </span>
         </div>
         <input
           type="range"
           min="8"
           max="18"
-          step="0.25"
+          step="0.5"
           value={timeOfDay}
           onChange={(e) => onTimeChange(parseFloat(e.target.value))}
-          className="neon-slider w-full"
+          className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/[0.1] accent-[#10B981]"
         />
-        <div className="flex justify-between mt-1">
-          <span className="text-[8px] text-slate-600">08:00</span>
-          <span className="text-[8px] text-amber-500/60">Peak 14:00</span>
-          <span className="text-[8px] text-slate-600">18:00</span>
+        <div className="mt-1.5 flex justify-between font-mono text-[10px] text-[#A1A1AA]">
+          <span>08:00</span>
+          <span>13:00</span>
+          <span>18:00</span>
         </div>
       </div>
 
-      {/* ── Fleet Overview Card ─────────────────────────────────── */}
-      <div className="glass-sm px-3 py-2.5">
-        <div className="flex items-center gap-1.5 mb-2">
-          <Truck className="h-3.5 w-3.5 text-cyan-400" />
-          <span className="text-[9px] font-medium uppercase tracking-wider text-slate-500">Fleet Overview</span>
-        </div>
-        <div className="grid grid-cols-3 gap-2">
-          <div className="flex flex-col items-center">
-            <span className="mono text-lg font-bold text-cyan-400" style={{ textShadow: "0 0 10px rgba(0,240,255,0.4)" }}>
-              {activeVans}
-            </span>
-            <span className="text-[8px] text-slate-500">Active</span>
-          </div>
-          <div className="flex flex-col items-center">
-            <span className="mono text-lg font-bold text-emerald-400" style={{ textShadow: "0 0 10px rgba(16,185,129,0.4)" }}>
-              <AnimatedValue value={totalHvacSaved} decimals={2} />
-            </span>
-            <span className="text-[8px] text-slate-500">kWh Saved</span>
-          </div>
-          <div className="flex flex-col items-center">
-            <span className="mono text-lg font-bold text-fuchsia-400" style={{ textShadow: "0 0 10px rgba(224,64,251,0.4)" }}>
-              <AnimatedValue value={routeData ? routeData.degradation_reduction_percent : 0} decimals={1} suffix="%" />
-            </span>
-            <span className="text-[8px] text-slate-500">Life Ext.</span>
-          </div>
-        </div>
-      </div>
-
-      {/* ── Environment Gauge ───────────────────────────────────── */}
-      {thermalCells.length > 0 && (
-        <div className="glass-sm px-3 py-2.5">
-          <div className="flex items-center gap-1.5 mb-2">
-            <Gauge className="h-3.5 w-3.5 text-red-400" />
-            <span className="text-[9px] font-medium uppercase tracking-wider text-slate-500">
-              Ground vs Ambient
-            </span>
-          </div>
-          <div className="flex items-center justify-around">
-            <GaugeArc value={avgGroundTemp} max={52} label="Ground 20m" color="#ef4444" />
-            <GaugeArc value={ambientRooftop} max={52} label="Rooftop" color="#06b6d4" />
-            <GaugeArc value={maxGroundTemp} max={52} label="Max Cell" color="#e040fb" />
-          </div>
-        </div>
-      )}
-
-      {/* ── Vehicle Fleet Selector ──────────────────────────────── */}
-      <div className="glass-sm px-3 py-2">
-        <div className="flex items-center gap-1.5 mb-1.5">
-          <Activity className="h-3.5 w-3.5 text-cyan-400" />
-          <span className="text-[9px] font-medium uppercase tracking-wider text-slate-500">
-            Vehicle Inspector
+      {/* Section: 12h Chronos-2 Forecast */}
+      <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+            12h Forecast
+          </span>
+          <span className="font-mono text-[10px] text-[#A1A1AA]">
+            {forecast?.model ?? "chronos-2"} · p10–p90
           </span>
         </div>
-        <div className="flex gap-1.5">
-          {fleetVehicles.map((v) => (
-            <button
-              key={v.id}
-              onClick={() => onSelectVehicle(v.id)}
-              className={`flex-1 cursor-pointer rounded-md px-2 py-1.5 text-center text-[10px] font-medium transition-all ${
-                selectedVehicle === v.id
-                  ? "border border-cyan-500/60 bg-cyan-500/10 text-cyan-400 shadow-[0_0_10px_rgba(0,240,255,0.15)]"
-                  : "border border-slate-700/50 bg-slate-800/40 text-slate-400 hover:border-slate-600 hover:text-slate-300"
-              }`}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
+
+        {forecastLoading ? (
+          <div className="flex h-36 items-center justify-center gap-2 text-[11px] text-[#A1A1AA]">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />
+            <span>Loading forecast…</span>
+          </div>
+        ) : chartData.length > 0 ? (
+          <div className="h-36 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={chartData} margin={{ top: 6, right: 6, left: -24, bottom: 0 }}>
+                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <XAxis
+                  dataKey="hour"
+                  tick={{ fill: "#A1A1AA", fontSize: 10 }}
+                  axisLine={false}
+                  tickLine={false}
+                  interval={2}
+                />
+                <YAxis
+                  tick={{ fill: "#A1A1AA", fontSize: 10 }}
+                  axisLine={false}
+                  tickLine={false}
+                  domain={["dataMin - 2", "dataMax + 2"]}
+                />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#111114",
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    borderRadius: "6px",
+                    fontSize: "11px",
+                    color: "#F4F4F5",
+                  }}
+                  formatter={(val, name) => {
+                    const num = typeof val === "number" ? val.toFixed(1) : String(val);
+                    if (name === "p50") return [`${num}°C`, "Median (p50)"];
+                    if (name === "p90") return [`${num}°C`, "Upper (p90)"];
+                    if (name === "p10") return [`${num}°C`, "Lower (p10)"];
+                    return [`${num}°C`, String(name)];
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="p10"
+                  stackId="ci"
+                  stroke="none"
+                  fill="transparent"
+                  isAnimationActive={false}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="band"
+                  stackId="ci"
+                  stroke="none"
+                  fill="#10B981"
+                  fillOpacity={0.14}
+                  isAnimationActive={false}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="p50"
+                  stroke="#10B981"
+                  strokeWidth={2}
+                  fill="none"
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (
+          <div className="flex h-28 items-center justify-center text-[11px] text-[#A1A1AA]">
+            Forecast unavailable
+          </div>
+        )}
       </div>
 
-      {/* ── Selected Vehicle Detail ─────────────────────────────── */}
-      {selectedVan && (
-        <div className="glass-sm animate-slide-down px-3 py-2.5 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-cyan-400">{selectedVan.label}</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[8px] font-semibold ${
-                selectedVan.status === "en-route"
-                  ? "bg-emerald-500/15 text-emerald-400"
-                  : selectedVan.status === "charging"
-                  ? "bg-amber-500/15 text-amber-400"
-                  : "bg-slate-500/15 text-slate-400"
-              }`}
-            >
-              {selectedVan.status.toUpperCase()}
-            </span>
-          </div>
+      {/* Section: Route Comparison */}
+      <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+            Route Delta
+          </span>
+          {loading && <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" />}
+        </div>
 
-          <div className="grid grid-cols-2 gap-1.5">
-            <div className="flex items-center gap-1.5 rounded-md bg-slate-800/30 px-2 py-1.5">
-              <Thermometer className="h-3 w-3 text-red-400" />
-              <div className="flex flex-col">
-                <span className="text-[8px] text-slate-500">Battery Core</span>
-                <span className="mono text-[11px] font-bold" style={{ color: selectedVan.batteryTemp > 42 ? '#ef4444' : selectedVan.batteryTemp > 38 ? '#f59e0b' : '#10b981' }}>
-                  {selectedVan.batteryTemp.toFixed(1)}°C
+        {routeData ? (
+          <div className="space-y-1.5 font-mono text-[11px]">
+            <div className="flex items-center justify-between text-[#A1A1AA]">
+              <span>Shortest</span>
+              <span>
+                {formatTime(routeData.fastest_route.total_time_seconds)} ·{" "}
+                <span
+                  className={
+                    routeData.fastest_route.average_temperature_c > 35
+                      ? "text-amber-400"
+                      : "text-[#F4F4F5]"
+                  }
+                >
+                  {routeData.fastest_route.average_temperature_c.toFixed(1)}°C
                 </span>
-              </div>
+              </span>
             </div>
-
-            <div className="flex items-center gap-1.5 rounded-md bg-slate-800/30 px-2 py-1.5">
-              <BatteryCharging className="h-3 w-3 text-emerald-400" />
-              <div className="flex flex-col">
-                <span className="text-[8px] text-slate-500">SoC</span>
-                <span className="mono text-[11px] font-bold text-emerald-400">{selectedVan.batterySoc.toFixed(0)}%</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 rounded-md bg-slate-800/30 px-2 py-1.5">
-              <Snowflake className="h-3 w-3 text-cyan-400" />
-              <div className="flex flex-col">
-                <span className="text-[8px] text-slate-500">HVAC Draw</span>
-                <span className="mono text-[11px] font-bold text-cyan-400">{selectedVan.hvacPowerKw.toFixed(1)} kW</span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 rounded-md bg-slate-800/30 px-2 py-1.5">
-              <MapPin className="h-3 w-3 text-fuchsia-400" />
-              <div className="flex flex-col">
-                <span className="text-[8px] text-slate-500">Stops</span>
-                <span className="mono text-[11px] font-bold text-fuchsia-400">
-                  {selectedVan.deliveryStops.filter((s) => s.completed).length}/{selectedVan.deliveryStops.length}
+            <div className="flex items-center justify-between text-[#F4F4F5]">
+              <span className="text-emerald-400">Optimal</span>
+              <span>
+                {formatTime(routeData.cool_route.total_time_seconds)} ·{" "}
+                <span className="text-emerald-400">
+                  {routeData.cool_route.average_temperature_c.toFixed(1)}°C
                 </span>
-              </div>
+              </span>
+            </div>
+            <div className="flex items-center justify-between border-t border-white/[0.08] pt-1.5 text-[#A1A1AA]">
+              <span>Time Delta</span>
+              <span className="text-[#F4F4F5]">
+                {routeData.time_difference_seconds >= 0 ? "+" : ""}
+                {Math.round(routeData.time_difference_seconds)}s
+              </span>
             </div>
           </div>
+        ) : (
+          <div className="text-[11px] text-[#A1A1AA]">Calculating routes…</div>
+        )}
+      </div>
 
-          {/* Delivery Stop Sequence */}
-          <div className="flex flex-wrap gap-1">
-            {selectedVan.deliveryStops.map((stop) => (
-              <span
-                key={stop.id}
-                className={`rounded-full px-2 py-0.5 text-[8px] font-medium transition-all ${
-                  stop.completed
-                    ? "bg-emerald-500/15 text-emerald-400 line-through"
-                    : "bg-slate-700/30 text-slate-400"
+      {/* Section: Fleet Units */}
+      <div>
+        <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+          Fleet Units ({fleetVehicles.length})
+        </div>
+        <div className="space-y-1.5">
+          {fleetVehicles.map((v) => {
+            const selected = selectedVehicle === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                onClick={() => onSelectVehicle(v.id)}
+                className={`flex w-full cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-left transition-colors ${
+                  selected
+                    ? "border-emerald-500/40 bg-emerald-500/10"
+                    : "border-white/[0.08] bg-[#09090B] hover:border-white/[0.16]"
                 }`}
               >
-                #{stop.id} {stop.label}
-              </span>
-            ))}
-          </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      v.status === "charging"
+                        ? "bg-amber-400"
+                        : v.batteryTemp > 38
+                        ? "bg-red-400"
+                        : "bg-emerald-400"
+                    }`}
+                  />
+                  <div>
+                    <div className="font-mono text-[12px] font-medium text-[#F4F4F5]">
+                      {v.label}
+                    </div>
+                    <div className="text-[10px] uppercase text-[#A1A1AA]">{v.status}</div>
+                  </div>
+                </div>
+                <div className="text-right font-mono text-[11px] tabular-nums">
+                  <div className="text-[#F4F4F5]">{v.batterySoc.toFixed(0)}%</div>
+                  <div className={v.batteryTemp > 38 ? "text-amber-400" : "text-[#A1A1AA]"}>
+                    {v.batteryTemp.toFixed(1)}°C
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
-      )}
-
-      {/* ── Route Metrics ───────────────────────────────────────── */}
-      {loading && (
-        <div className="glass-sm flex items-center justify-center gap-2 px-4 py-4">
-          <Loader2 className="h-5 w-5 animate-spin text-cyan-400" />
-          <span className="text-sm text-slate-400">Computing electrothermal routes…</span>
-        </div>
-      )}
-
-      {routeData && !loading && (
-        <>
-          <MetricCard
-            icon={<BatteryCharging className="h-4 w-4 text-emerald-400" />}
-            label="Cooling Energy Saved"
-            accent="emerald"
-          >
-            <AnimatedValue value={routeData.energy_saved_kwh} decimals={3} suffix=" kWh" />
-          </MetricCard>
-
-          <MetricCard
-            icon={<TrendingDown className="h-4 w-4 text-cyan-400" />}
-            label="Degradation Reduction"
-            accent="cyan"
-          >
-            <AnimatedValue value={routeData.degradation_reduction_percent} decimals={1} suffix="%" />
-          </MetricCard>
-
-          <MetricCard
-            icon={<Timer className="h-4 w-4 text-amber-400" />}
-            label="Time Delta (Cool vs Fast)"
-            accent="amber"
-          >
-            <span className="mono">
-              +{Math.floor(Math.abs(routeData.time_difference_seconds) / 60)}m{" "}
-              {Math.round(Math.abs(routeData.time_difference_seconds) % 60)}s
-            </span>
-          </MetricCard>
-
-          <MetricCard
-            icon={<Thermometer className="h-4 w-4 text-red-400" />}
-            label="Temp · Fastest → Cool"
-            accent="red"
-          >
-            <span className="mono">
-              <span className="text-red-400">
-                <AnimatedValue value={routeData.fastest_route.average_temperature_c} suffix="°C" />
-              </span>
-              {" → "}
-              <span className="text-cyan-400">
-                <AnimatedValue value={routeData.cool_route.average_temperature_c} suffix="°C" />
-              </span>
-            </span>
-          </MetricCard>
-
-          <MetricCard
-            icon={<ShieldCheck className="h-4 w-4" />}
-            label="Driver Heat Safety"
-            accent={routeData.fastest_route.max_temperature_c >= 42 ? "red" : routeData.fastest_route.max_temperature_c >= 38 ? "amber" : "emerald"}
-          >
-            <span className={`font-bold ${
-              routeData.fastest_route.max_temperature_c >= 42 ? "text-red-400" :
-              routeData.fastest_route.max_temperature_c >= 38 ? "text-amber-400" : "text-emerald-400"
-            }`}>
-              {routeData.fastest_route.max_temperature_c >= 42 ? "HIGH RISK" :
-               routeData.fastest_route.max_temperature_c >= 38 ? "ELEVATED" : "NOMINAL"}
-            </span>
-          </MetricCard>
-        </>
-      )}
-    </div>
+      </div>
+    </aside>
   );
 }

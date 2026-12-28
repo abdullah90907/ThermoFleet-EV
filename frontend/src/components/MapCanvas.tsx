@@ -4,20 +4,18 @@ import React, { useEffect, useRef, useCallback, useMemo, useState } from "react"
 import {
   Map as MaplibreMap,
   Marker,
-  Popup,
   NavigationControl,
   LngLatBounds,
-  type GeoJSONSource,
   type IControl,
   type StyleSpecification,
 } from "maplibre-gl";
 import { MapLibreOverlay } from "@deck.gl/maplibre";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
-import { ScatterplotLayer } from "@deck.gl/layers";
+import { PathLayer, ScatterplotLayer } from "@deck.gl/layers";
 import { latLngToCell } from "h3-js";
 import type { PickingInfo } from "@deck.gl/core";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { Box, Layers, Route as RouteIcon, BatteryCharging } from "lucide-react";
+import { BatteryCharging, Box, Layers, Route as RouteIcon } from "lucide-react";
 import type {
   Coordinate,
   ThermalCell,
@@ -35,6 +33,7 @@ interface MapCanvasProps {
   selectedVehicle: string | null;
   cityKey?: string;
   timeOfDay?: number;
+  heatwaveReplay?: boolean;
   onMarkerDrag: (type: "origin" | "destination", coord: Coordinate) => void;
   onSelectVehicle: (id: string) => void;
 }
@@ -46,14 +45,17 @@ interface H3ThermalBin {
   persistenceHours: number;
   exceedance: boolean;
   solarLoadWm2: number;
-  sampleCount: number;
+}
+
+interface RouteSegmentDatum {
+  path: [number, number][];
 }
 
 interface ChargerStation {
   id: string;
   name: string;
   powerKw: number;
-  position: [number, number]; // [lng, lat]
+  position: [number, number];
   status: string;
 }
 
@@ -65,46 +67,14 @@ interface TooltipState {
   accent: string;
 }
 
-/* ── Static Fallback DCFC Chargers ─────────────────────────────── */
 const CHARGER_STATIONS: ChargerStation[] = [
-  {
-    id: "ea-dtphx",
-    name: "Electrify America · Downtown",
-    powerKw: 150,
-    position: [-112.0713, 33.4458],
-    status: "DCFC Online",
-  },
-  {
-    id: "evgo-phx",
-    name: "EVgo · Sky Harbor Hub",
-    powerKw: 150,
-    position: [-112.0078, 33.4373],
-    status: "DCFC Online",
-  },
-  {
-    id: "cp-central",
-    name: "ChargePoint · Central Corridor",
-    powerKw: 62.5,
-    position: [-112.0738, 33.4695],
-    status: "Nominal",
-  },
-  {
-    id: "ea-tempe",
-    name: "Electrify America · Tempe Mill",
-    powerKw: 150,
-    position: [-111.9402, 33.4258],
-    status: "DCFC Online",
-  },
-  {
-    id: "evgo-scottsdale",
-    name: "EVgo · Old Town Scottsdale",
-    powerKw: 100,
-    position: [-111.9261, 33.4942],
-    status: "Nominal",
-  },
+  { id: "ea-dtphx", name: "Electrify America · Downtown", powerKw: 150, position: [-112.0713, 33.4458], status: "Online" },
+  { id: "evgo-phx", name: "EVgo · Sky Harbor Hub", powerKw: 150, position: [-112.0078, 33.4373], status: "Online" },
+  { id: "cp-central", name: "ChargePoint · Central Corridor", powerKw: 62.5, position: [-112.0738, 33.4695], status: "Online" },
+  { id: "ea-tempe", name: "Electrify America · Tempe Mill", powerKw: 150, position: [-111.9402, 33.4258], status: "Online" },
+  { id: "evgo-scottsdale", name: "EVgo · Old Town Scottsdale", powerKw: 100, position: [-111.9261, 33.4942], status: "Online" },
 ];
 
-/* ── ESRI Dark Gray Canvas Inline Raster Style ─────────────────── */
 const DARK_RASTER_STYLE: StyleSpecification = {
   version: 8,
   sources: {
@@ -128,62 +98,104 @@ const DARK_RASTER_STYLE: StyleSpecification = {
   ],
 };
 
-const EMPTY_LINE = {
-  type: "Feature" as const,
-  geometry: { type: "LineString" as const, coordinates: [] as number[][] },
-  properties: {},
-};
-
 const H3_RESOLUTION = 8;
 
-/* ── Color ramp helper ─────────────────────────────────────────── */
-function tempToRgba(temp: number, minT: number, maxT: number): [number, number, number, number] {
-  const span = Math.max(1, maxT - minT);
-  const t = Math.max(0, Math.min(1, (temp - minT) / span));
-  // Cyan → Emerald → Amber → Orange → Crimson
-  if (t < 0.25) {
-    const k = t / 0.25;
+/* ── Physical Temperature Color Scale ──────────────────────────── */
+// Cool temps (<25°C) stay cool slate/blue; amber/red reserved strictly for >35°C.
+function tempToRgba(temp: number): [number, number, number, number] {
+  if (temp < 15) return [51, 65, 85, 165]; // Cool slate #334155
+  if (temp < 25) {
+    const k = (temp - 15) / 10;
     return [
-      Math.round(6 + (16 - 6) * k),
-      Math.round(182 + (185 - 182) * k),
-      Math.round(212 + (129 - 212) * k),
-      195,
+      Math.round(51 + (59 - 51) * k),
+      Math.round(65 + (130 - 65) * k),
+      Math.round(85 + (200 - 85) * k),
+      175,
     ];
   }
-  if (t < 0.5) {
-    const k = (t - 0.25) / 0.25;
+  if (temp < 35) {
+    const k = (temp - 25) / 10;
     return [
-      Math.round(16 + (245 - 16) * k),
-      Math.round(185 + (158 - 185) * k),
-      Math.round(129 + (11 - 129) * k),
-      205,
+      Math.round(59 + (16 - 59) * k),
+      Math.round(130 + (185 - 130) * k),
+      Math.round(200 + (129 - 200) * k),
+      180,
     ];
   }
-  if (t < 0.75) {
-    const k = (t - 0.5) / 0.25;
+  if (temp < 40) {
+    const k = (temp - 35) / 5;
     return [
-      Math.round(245 + (255 - 245) * k),
-      Math.round(158 + (107 - 158) * k),
-      Math.round(11 + (0 - 11) * k),
-      220,
+      Math.round(245 + (249 - 245) * k),
+      Math.round(158 + (115 - 158) * k),
+      Math.round(11 + (22 - 11) * k),
+      210,
     ];
   }
-  const k = (t - 0.75) / 0.25;
-  return [
-    Math.round(255 + (239 - 255) * k),
-    Math.round(107 + (68 - 107) * k),
-    Math.round(0 + (68 - 0) * k),
-    235,
-  ];
+  if (temp < 45) {
+    const k = (temp - 40) / 5;
+    return [
+      Math.round(249 + (239 - 249) * k),
+      Math.round(115 + (68 - 115) * k),
+      Math.round(22 + (68 - 22) * k),
+      225,
+    ];
+  }
+  return [220, 38, 38, 240]; // Extreme heat >=45°C
 }
 
-function estimateSolarWm2(hour: number): number {
+function estimateSolarWm2(hour: number, heatwaveReplay: boolean): number {
+  if (heatwaveReplay) return 960;
   const rad = ((hour - 13) / 6) * (Math.PI / 2);
   if (Math.abs(rad) >= Math.PI / 2) return 0;
-  return Math.round(920 * Math.cos(rad));
+  return Math.round(880 * Math.cos(rad));
 }
 
-/* ── Route Interpolation Helper ────────────────────────────────── */
+/* ── Build True Dashed Sub-segments for Shortest Path ──────────── */
+function buildDashedSegments(coords: Coordinate[]): RouteSegmentDatum[] {
+  if (coords.length < 2) return [];
+  const segments: RouteSegmentDatum[] = [];
+  const dashLenDeg = 0.00075;
+  const gapLenDeg = 0.0005;
+  let remaining = dashLenDeg;
+  let drawing = true;
+  let current: [number, number][] = [[coords[0].longitude, coords[0].latitude]];
+
+  for (let i = 0; i < coords.length - 1; i++) {
+    let ax = coords[i].longitude;
+    let ay = coords[i].latitude;
+    const bx = coords[i + 1].longitude;
+    const by = coords[i + 1].latitude;
+    let segDist = Math.hypot(bx - ax, by - ay);
+    if (segDist < 1e-9) continue;
+
+    while (segDist > 1e-9) {
+      if (segDist <= remaining) {
+        if (drawing) current.push([bx, by]);
+        remaining -= segDist;
+        segDist = 0;
+      } else {
+        const ratio = remaining / segDist;
+        const nx = ax + (bx - ax) * ratio;
+        const ny = ay + (by - ay) * ratio;
+        if (drawing) {
+          current.push([nx, ny]);
+          if (current.length >= 2) segments.push({ path: current });
+          current = [];
+        } else {
+          current = [[nx, ny]];
+        }
+        ax = nx;
+        ay = ny;
+        segDist -= remaining;
+        drawing = !drawing;
+        remaining = drawing ? dashLenDeg : gapLenDeg;
+      }
+    }
+  }
+  if (drawing && current.length >= 2) segments.push({ path: current });
+  return segments;
+}
+
 function interpolateAlongPath(path: Coordinate[], progress: number): Coordinate {
   if (path.length === 0) return { latitude: 33.4484, longitude: -112.074 };
   if (path.length === 1) return path[0];
@@ -199,62 +211,45 @@ function interpolateAlongPath(path: Coordinate[], progress: number): Coordinate 
   };
 }
 
-/* ── Delivery Van SVG Icon ─────────────────────────────────────── */
-function createVanMarkerElement(
+/* ── Minimal Vehicle Dot Marker (Telemetry only on hover/select) ── */
+function createVehicleDotElement(
   vehicle: FleetVehicle,
   isSelected: boolean,
   onClick: () => void,
+  onHoverChange: (hovered: boolean, el: HTMLElement) => void,
 ): HTMLElement {
   const wrapper = document.createElement("div");
-  wrapper.className = "fleet-van-marker";
   wrapper.style.cursor = "pointer";
-  wrapper.onclick = onClick;
+  wrapper.style.display = "flex";
+  wrapper.style.alignItems = "center";
+  wrapper.style.justifyContent = "center";
+  wrapper.onclick = (e) => {
+    e.stopPropagation();
+    onClick();
+  };
+  wrapper.onmouseenter = () => onHoverChange(true, wrapper);
+  wrapper.onmouseleave = () => onHoverChange(false, wrapper);
 
-  const borderColor = isSelected ? "#00f0ff" : vehicle.color;
-  const glowColor = isSelected ? "rgba(0,240,255,0.7)" : `${vehicle.color}88`;
+  const size = isSelected ? 14 : 11;
+  const dotColor =
+    vehicle.status === "charging"
+      ? "#F59E0B"
+      : vehicle.batteryTemp > 38
+      ? "#EF4444"
+      : "#10B981";
+  const ring = isSelected ? "2.5px solid #F4F4F5" : "2px solid #09090B";
 
-  wrapper.innerHTML = `
-    <div style="position:relative;display:flex;flex-direction:column;align-items:center;">
-      <div style="
-        background:rgba(2,6,15,0.9);
-        border:1px solid ${borderColor};
-        border-radius:6px;
-        padding:2px 6px;
-        margin-bottom:4px;
-        font-family:'JetBrains Mono',monospace;
-        font-size:9px;
-        color:${vehicle.batteryTemp > 42 ? "#ef4444" : vehicle.batteryTemp > 38 ? "#f59e0b" : "#10b981"};
-        white-space:nowrap;
-        box-shadow:0 0 8px ${glowColor};
-      ">
-        ${vehicle.batteryTemp.toFixed(1)}°C · ${vehicle.batterySoc.toFixed(0)}%
-      </div>
-      <div style="
-        width:30px;height:30px;
-        border-radius:8px;
-        background:rgba(2,6,15,0.88);
-        border:2px solid ${borderColor};
-        display:flex;align-items:center;justify-content:center;
-        box-shadow:0 0 12px ${glowColor};
-        ${isSelected ? "animation: neon-breathe 2s ease-in-out infinite;" : ""}
-      ">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${borderColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/>
-          <path d="M15 18H9"/>
-          <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/>
-          <circle cx="7" cy="18" r="2"/>
-          <circle cx="17" cy="18" r="2"/>
-        </svg>
-      </div>
-      <div style="
-        margin-top:2px;
-        font-family:'JetBrains Mono',monospace;
-        font-size:8px;
-        color:${borderColor};
-        letter-spacing:0.5px;
-      ">${vehicle.label}</div>
-    </div>
-  `;
+  const dot = document.createElement("div");
+  dot.style.width = `${size}px`;
+  dot.style.height = `${size}px`;
+  dot.style.borderRadius = "9999px";
+  dot.style.background = dotColor;
+  dot.style.border = ring;
+  dot.style.boxShadow = isSelected
+    ? "0 0 0 3px rgba(244,244,245,0.22)"
+    : "0 1px 4px rgba(0,0,0,0.65)";
+  wrapper.appendChild(dot);
+
   return wrapper;
 }
 
@@ -268,6 +263,7 @@ export default function MapCanvas({
   selectedVehicle,
   cityKey = "Phoenix, AZ",
   timeOfDay = 13.0,
+  heatwaveReplay = false,
   onMarkerDrag,
   onSelectVehicle,
 }: MapCanvasProps) {
@@ -288,6 +284,7 @@ export default function MapCanvas({
   const [showRoutes, setShowRoutes] = useState(true);
   const [showChargers, setShowChargers] = useState(true);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+  const [hoveredVehicleId, setHoveredVehicleId] = useState<string | null>(null);
 
   useEffect(() => {
     routeRef.current = routeData;
@@ -298,21 +295,12 @@ export default function MapCanvas({
   }, [fleetVehicles]);
 
   /* ── Aggregate thermal points into H3 Res 8 Hex Bins ────────── */
-  const { hexBins, tempMin, tempMax } = useMemo(() => {
-    const baseSolar = estimateSolarWm2(timeOfDay);
+  const hexBins = useMemo<H3ThermalBin[]>(() => {
+    const baseSolar = estimateSolarWm2(timeOfDay, heatwaveReplay);
     const map = new Map<
       string,
-      {
-        sumTemp: number;
-        maxTemp: number;
-        sumPersist: number;
-        exceedance: boolean;
-        count: number;
-      }
+      { sumTemp: number; maxTemp: number; sumPersist: number; exceedance: boolean; count: number }
     >();
-
-    let minT = Infinity;
-    let maxT = -Infinity;
 
     for (const cell of thermalCells) {
       let hex: string;
@@ -326,14 +314,14 @@ export default function MapCanvas({
         existing.sumTemp += cell.temperature_c;
         existing.maxTemp = Math.max(existing.maxTemp, cell.temperature_c);
         existing.sumPersist += cell.persistence_hours;
-        existing.exceedance = existing.exceedance || cell.exceedance_flag;
+        existing.exceedance = existing.exceedance || cell.temperature_c > 35;
         existing.count += 1;
       } else {
         map.set(hex, {
           sumTemp: cell.temperature_c,
           maxTemp: cell.temperature_c,
           sumPersist: cell.persistence_hours,
-          exceedance: cell.exceedance_flag,
+          exceedance: cell.temperature_c > 35,
           count: 1,
         });
       }
@@ -342,27 +330,32 @@ export default function MapCanvas({
     const bins: H3ThermalBin[] = [];
     map.forEach((v, hex) => {
       const avgTemp = parseFloat((v.sumTemp / v.count).toFixed(1));
-      minT = Math.min(minT, avgTemp);
-      maxT = Math.max(maxT, avgTemp);
       bins.push({
         hex,
         avgTemp,
         maxTemp: parseFloat(v.maxTemp.toFixed(1)),
         persistenceHours: parseFloat((v.sumPersist / v.count).toFixed(1)),
-        exceedance: v.exceedance,
-        solarLoadWm2: Math.max(0, Math.round(baseSolar + (avgTemp - 25) * 6)),
-        sampleCount: v.count,
+        exceedance: avgTemp > 35,
+        solarLoadWm2: Math.max(0, Math.round(baseSolar + (avgTemp - 25) * 4)),
       });
     });
+    return bins;
+  }, [thermalCells, timeOfDay, heatwaveReplay]);
 
-    if (!Number.isFinite(minT) || !Number.isFinite(maxT) || maxT - minT < 1) {
-      minT = 20;
-      maxT = 46;
-    }
-    return { hexBins: bins, tempMin: minT, tempMax: maxT };
-  }, [thermalCells, timeOfDay]);
+  /* ── Build dashed shortest-path + solid emerald optimal path ── */
+  const { fastestDashed, coolLine } = useMemo(() => {
+    const fastCoords = routeData?.fastest_route.path_coordinates ?? [];
+    const coolCoords = routeData?.cool_route.path_coordinates ?? [];
+    return {
+      fastestDashed: buildDashedSegments(fastCoords),
+      coolLine:
+        coolCoords.length >= 2
+          ? [{ path: coolCoords.map((c): [number, number] => [c.longitude, c.latitude]) }]
+          : [],
+    };
+  }, [routeData]);
 
-  /* ── 1. Update deck.gl Overlay Layers ───────────────────────── */
+  /* ── Sync deck.gl Layers ────────────────────────────────────── */
   const syncDeckLayers = useCallback(() => {
     const overlay = overlayRef.current;
     if (!overlay) return;
@@ -377,21 +370,12 @@ export default function MapCanvas({
           pickable: true,
           filled: true,
           extruded: true,
-          coverage: 0.88,
+          coverage: 0.86,
           elevationScale: 12,
           getHexagon: (d) => d.hex,
-          getFillColor: (d) => tempToRgba(d.avgTemp, tempMin, tempMax),
-          getElevation: (d) =>
-            Math.max(2, (d.avgTemp - tempMin) * 4.5 + (d.exceedance ? 14 : 0)),
-          material: {
-            ambient: 0.65,
-            diffuse: 0.6,
-            shininess: 32,
-          },
-          updateTriggers: {
-            getFillColor: [tempMin, tempMax],
-            getElevation: [tempMin, tempMax],
-          },
+          getFillColor: (d) => tempToRgba(d.avgTemp),
+          getElevation: (d) => Math.max(1.5, (d.avgTemp - 10) * 2.8),
+          material: { ambient: 0.72, diffuse: 0.52, shininess: 18 },
           onHover: (info: PickingInfo<H3ThermalBin>) => {
             if (info.object) {
               const d = info.object;
@@ -399,18 +383,51 @@ export default function MapCanvas({
               setTooltip({
                 x: Math.min(info.x + 14, maxW),
                 y: Math.max(12, info.y - 12),
-                title: `H3 Cell · ${d.hex.slice(-6).toUpperCase()}`,
-                accent: d.exceedance ? "#ef4444" : "#22d3ee",
+                title: `Cell ${d.hex.slice(-6).toUpperCase()}`,
+                accent: d.avgTemp > 35 ? "#F59E0B" : "#10B981",
                 lines: [
-                  `Temp: ${d.avgTemp.toFixed(1)}°C (max ${d.maxTemp.toFixed(1)}°C)`,
-                  `Solar Load: ~${d.solarLoadWm2} W/m²`,
-                  `Persistence: ${d.persistenceHours.toFixed(1)}h · ${d.exceedance ? "EXCEEDANCE" : "Nominal"}`,
+                  `Surface: ${d.avgTemp.toFixed(1)}°C (max ${d.maxTemp.toFixed(1)}°C)`,
+                  `Solar Load: ${d.solarLoadWm2} W/m²`,
+                  `Persistence: ${d.persistenceHours.toFixed(1)}h`,
                 ],
               });
             } else {
               setTooltip(null);
             }
           },
+        }),
+      );
+    }
+
+    if (showRoutes && fastestDashed.length > 0) {
+      layers.push(
+        new PathLayer<RouteSegmentDatum>({
+          id: "shortest-route-dashed",
+          data: fastestDashed,
+          getPath: (d) => d.path,
+          getColor: [148, 163, 184, 225],
+          getWidth: 3.5,
+          widthUnits: "pixels",
+          widthMinPixels: 3,
+          capRounded: true,
+          pickable: true,
+        }),
+      );
+    }
+
+    if (showRoutes && coolLine.length > 0) {
+      layers.push(
+        new PathLayer<RouteSegmentDatum>({
+          id: "optimal-route-emerald",
+          data: coolLine,
+          getPath: (d) => d.path,
+          getColor: [16, 185, 129, 255],
+          getWidth: 5,
+          widthUnits: "pixels",
+          widthMinPixels: 5,
+          jointRounded: true,
+          capRounded: true,
+          pickable: true,
         }),
       );
     }
@@ -423,12 +440,12 @@ export default function MapCanvas({
           pickable: true,
           stroked: true,
           filled: true,
-          radiusMinPixels: 6,
-          radiusMaxPixels: 14,
+          radiusMinPixels: 5,
+          radiusMaxPixels: 9,
           getPosition: (d) => d.position,
-          getRadius: (d) => Math.max(45, d.powerKw * 0.7),
-          getFillColor: [16, 185, 129, 235],
-          getLineColor: [255, 255, 255, 220],
+          getRadius: 75,
+          getFillColor: [244, 244, 245, 225],
+          getLineColor: [9, 9, 11, 255],
           lineWidthMinPixels: 2,
           onHover: (info: PickingInfo<ChargerStation>) => {
             if (info.object) {
@@ -438,8 +455,8 @@ export default function MapCanvas({
                 x: Math.min(info.x + 14, maxW),
                 y: Math.max(12, info.y - 12),
                 title: s.name,
-                accent: "#10b981",
-                lines: [`Max Power: ${s.powerKw} kW`, `Status: ${s.status}`],
+                accent: "#F4F4F5",
+                lines: [`Power: ${s.powerKw} kW DCFC`, `Status: ${s.status}`],
               });
             } else {
               setTooltip(null);
@@ -450,66 +467,9 @@ export default function MapCanvas({
     }
 
     overlay.setProps({ layers });
-  }, [hexBins, tempMin, tempMax, showHexes, showChargers]);
+  }, [hexBins, fastestDashed, coolLine, showHexes, showRoutes, showChargers]);
 
-  /* ── 2. Update MapLibre Route Sources ───────────────────────── */
-  const syncRouteSources = useCallback(() => {
-    const map = mapRef.current;
-    if (!map || !isMapLoaded.current || !map.isStyleLoaded()) return;
-
-    const visibility = showRoutes ? "visible" : "none";
-    for (const layerId of [
-      "fastest-route-glow",
-      "fastest-route-line",
-      "cool-route-glow",
-      "cool-route-line",
-      "cool-route-dash",
-    ]) {
-      if (map.getLayer(layerId)) {
-        map.setLayoutProperty(layerId, "visibility", visibility);
-      }
-    }
-
-    try {
-      const fastSrc = map.getSource("fastest-route-source") as GeoJSONSource | undefined;
-      if (fastSrc && routeData && routeData.fastest_route.path_coordinates.length > 0) {
-        fastSrc.setData({
-          type: "Feature",
-          geometry: {
-            type: "LineString",
-            coordinates: routeData.fastest_route.path_coordinates.map((c) => [
-              c.longitude,
-              c.latitude,
-            ]),
-          },
-          properties: {},
-        });
-      }
-    } catch (e) {
-      console.warn("Fastest route update:", e);
-    }
-
-    try {
-      const coolSrc = map.getSource("cool-route-source") as GeoJSONSource | undefined;
-      if (coolSrc && routeData && routeData.cool_route.path_coordinates.length > 0) {
-        coolSrc.setData({
-          type: "Feature",
-          geometry: {
-            type: "LineString",
-            coordinates: routeData.cool_route.path_coordinates.map((c) => [
-              c.longitude,
-              c.latitude,
-            ]),
-          },
-          properties: {},
-        });
-      }
-    } catch (e) {
-      console.warn("Cool route update:", e);
-    }
-  }, [routeData, showRoutes]);
-
-  /* ── 3. Fit Bounds ONLY on Initial Load or City Change ──────── */
+  /* ── Fit Bounds ONLY on Initial Load or City Change ─────────── */
   const maybeFitBounds = useCallback(() => {
     const map = mapRef.current;
     if (!map || !isMapLoaded.current || !routeData) return;
@@ -527,7 +487,7 @@ export default function MapCanvas({
         padding: 90,
         pitch: is3D ? 50 : 0,
         bearing: is3D ? -17 : 0,
-        duration: 1000,
+        duration: 900,
       });
       hasFitInitialRef.current = true;
       lastFitCityRef.current = cityKey;
@@ -536,57 +496,57 @@ export default function MapCanvas({
     }
   }, [routeData, cityKey, is3D]);
 
-  /* ── 4. Origin/Destination Draggable Markers ────────────────── */
+  /* ── Minimal Draggable Origin/Destination Pins ──────────────── */
   const renderODMarkers = useCallback(() => {
     const map = mapRef.current;
     if (!map || !isMapLoaded.current) return;
 
-    try {
-      if (originMarkerRef.current) {
-        originMarkerRef.current.setLngLat([origin.longitude, origin.latitude]);
-      } else {
-        const oEl = document.createElement("div");
-        oEl.innerHTML = `
-          <div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:grab;">
-            <span style="position:absolute;width:100%;height:100%;border-radius:50%;background:#10b981;opacity:0.6;animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></span>
-            <div style="width:14px;height:14px;border-radius:50%;background:#10b981;border:2.5px solid #fff;box-shadow:0 0 12px rgba(16,185,129,0.9);z-index:2;"></div>
-          </div>`;
-        const oMarker = new Marker({ element: oEl, draggable: true })
-          .setLngLat([origin.longitude, origin.latitude])
-          .setPopup(new Popup({ offset: 15 }).setHTML("<b style='color:#10b981'>Trip Origin</b>"))
-          .addTo(map);
-        oMarker.on("dragend", () => {
-          const ll = oMarker.getLngLat();
-          onMarkerDrag("origin", { latitude: ll.lat, longitude: ll.lng });
-        });
-        originMarkerRef.current = oMarker;
-      }
+    if (originMarkerRef.current) {
+      originMarkerRef.current.setLngLat([origin.longitude, origin.latitude]);
+    } else {
+      const el = document.createElement("div");
+      el.style.width = "14px";
+      el.style.height = "14px";
+      el.style.borderRadius = "9999px";
+      el.style.background = "#10B981";
+      el.style.border = "2.5px solid #09090B";
+      el.style.boxShadow = "0 0 0 2px rgba(16,185,129,0.35)";
+      el.style.cursor = "grab";
+      el.title = "Origin (drag to move)";
+      const marker = new Marker({ element: el, draggable: true })
+        .setLngLat([origin.longitude, origin.latitude])
+        .addTo(map);
+      marker.on("dragend", () => {
+        const ll = marker.getLngLat();
+        onMarkerDrag("origin", { latitude: ll.lat, longitude: ll.lng });
+      });
+      originMarkerRef.current = marker;
+    }
 
-      if (destMarkerRef.current) {
-        destMarkerRef.current.setLngLat([destination.longitude, destination.latitude]);
-      } else {
-        const dEl = document.createElement("div");
-        dEl.innerHTML = `
-          <div style="position:relative;width:24px;height:24px;display:flex;align-items:center;justify-content:center;cursor:grab;">
-            <span style="position:absolute;width:100%;height:100%;border-radius:50%;background:#ef4444;opacity:0.6;animation:ping 2s cubic-bezier(0,0,0.2,1) infinite;"></span>
-            <div style="width:14px;height:14px;border-radius:50%;background:#ef4444;border:2.5px solid #fff;box-shadow:0 0 12px rgba(239,68,68,0.9);z-index:2;"></div>
-          </div>`;
-        const dMarker = new Marker({ element: dEl, draggable: true })
-          .setLngLat([destination.longitude, destination.latitude])
-          .setPopup(new Popup({ offset: 15 }).setHTML("<b style='color:#ef4444'>Trip Destination</b>"))
-          .addTo(map);
-        dMarker.on("dragend", () => {
-          const ll = dMarker.getLngLat();
-          onMarkerDrag("destination", { latitude: ll.lat, longitude: ll.lng });
-        });
-        destMarkerRef.current = dMarker;
-      }
-    } catch (e) {
-      console.warn("OD Marker render:", e);
+    if (destMarkerRef.current) {
+      destMarkerRef.current.setLngLat([destination.longitude, destination.latitude]);
+    } else {
+      const el = document.createElement("div");
+      el.style.width = "14px";
+      el.style.height = "14px";
+      el.style.borderRadius = "4px";
+      el.style.background = "#F4F4F5";
+      el.style.border = "2.5px solid #09090B";
+      el.style.boxShadow = "0 0 0 2px rgba(244,244,245,0.28)";
+      el.style.cursor = "grab";
+      el.title = "Destination (drag to move)";
+      const marker = new Marker({ element: el, draggable: true })
+        .setLngLat([destination.longitude, destination.latitude])
+        .addTo(map);
+      marker.on("dragend", () => {
+        const ll = marker.getLngLat();
+        onMarkerDrag("destination", { latitude: ll.lat, longitude: ll.lng });
+      });
+      destMarkerRef.current = marker;
     }
   }, [origin, destination, onMarkerDrag]);
 
-  /* ── 5. Fleet Markers (DOM upserted only on prop change) ─────── */
+  /* ── Minimal Fleet Dots (zero permanent popup overlays) ─────── */
   const renderFleetMarkers = useCallback(() => {
     const map = mapRef.current;
     if (!map || !isMapLoaded.current) return;
@@ -601,28 +561,25 @@ export default function MapCanvas({
 
     fleetVehicles.forEach((vehicle) => {
       const isSelected = selectedVehicle === vehicle.id;
+      const el = createVehicleDotElement(
+        vehicle,
+        isSelected,
+        () => onSelectVehicle(vehicle.id),
+        (hovered) => setHoveredVehicleId(hovered ? vehicle.id : null),
+      );
       const existing = fleetMarkerRefs.current.get(vehicle.id);
       if (existing) {
-        const el = createVanMarkerElement(vehicle, isSelected, () =>
-          onSelectVehicle(vehicle.id),
-        );
         existing.getElement().replaceChildren(...el.children);
       } else {
-        const el = createVanMarkerElement(vehicle, isSelected, () =>
-          onSelectVehicle(vehicle.id),
-        );
         const marker = new Marker({ element: el })
-          .setLngLat([
-            vehicle.currentPosition.longitude,
-            vehicle.currentPosition.latitude,
-          ])
+          .setLngLat([vehicle.currentPosition.longitude, vehicle.currentPosition.latitude])
           .addTo(map);
         fleetMarkerRefs.current.set(vehicle.id, marker);
       }
     });
   }, [fleetVehicles, selectedVehicle, onSelectVehicle]);
 
-  /* ── 6. Smooth Route Animation (Zero React Re-renders) ──────── */
+  /* ── Animate EV Dots Along Computed Routes (Zero Re-renders) ── */
   useEffect(() => {
     let rafId: number;
     let lastNow = performance.now();
@@ -643,7 +600,6 @@ export default function MapCanvas({
           if (v.status !== "en-route") return;
           const path = idx % 2 === 0 ? coolPath : fastPath;
           if (!path || path.length < 2) return;
-
           const marker = fleetMarkerRefs.current.get(v.id);
           if (!marker) return;
 
@@ -664,7 +620,7 @@ export default function MapCanvas({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  /* ── 7. Initialize MapLibre GL (3D Camera + MapboxOverlay) ──── */
+  /* ── Initialize MapLibre GL + deck.gl MapLibreOverlay ───────── */
   useEffect(() => {
     if (typeof window === "undefined" || !containerRef.current || mapRef.current) return;
 
@@ -678,7 +634,7 @@ export default function MapCanvas({
       canvasContextAttributes: { antialias: true },
     });
 
-    map.addControl(new NavigationControl({ showCompass: true }), "bottom-left");
+    map.addControl(new NavigationControl({ showCompass: true }), "bottom-right");
 
     const overlay = new MapLibreOverlay({
       interleaved: false,
@@ -690,74 +646,7 @@ export default function MapCanvas({
     map.on("load", () => {
       isMapLoaded.current = true;
       map.resize();
-
-      map.addSource("fastest-route-source", { type: "geojson", data: EMPTY_LINE });
-      map.addSource("cool-route-source", { type: "geojson", data: EMPTY_LINE });
-
-      // Fastest route — crimson beam
-      map.addLayer({
-        id: "fastest-route-glow",
-        type: "line",
-        source: "fastest-route-source",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#f43f5e",
-          "line-width": 14,
-          "line-blur": 6,
-          "line-opacity": 0.35,
-        },
-      });
-      map.addLayer({
-        id: "fastest-route-line",
-        type: "line",
-        source: "fastest-route-source",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#f43f5e",
-          "line-width": 5,
-          "line-opacity": 0.92,
-        },
-      });
-
-      // Cool route — electric cyan
-      map.addLayer({
-        id: "cool-route-glow",
-        type: "line",
-        source: "cool-route-source",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#00f0ff",
-          "line-width": 16,
-          "line-blur": 6,
-          "line-opacity": 0.4,
-        },
-      });
-      map.addLayer({
-        id: "cool-route-line",
-        type: "line",
-        source: "cool-route-source",
-        layout: { "line-cap": "round", "line-join": "round" },
-        paint: {
-          "line-color": "#00f0ff",
-          "line-width": 4,
-          "line-opacity": 1.0,
-        },
-      });
-      map.addLayer({
-        id: "cool-route-dash",
-        type: "line",
-        source: "cool-route-source",
-        layout: { "line-cap": "butt", "line-join": "round" },
-        paint: {
-          "line-color": "#ffffff",
-          "line-width": 2,
-          "line-opacity": 0.65,
-          "line-dasharray": [2, 4],
-        },
-      });
-
       syncDeckLayers();
-      syncRouteSources();
       renderODMarkers();
       renderFleetMarkers();
       maybeFitBounds();
@@ -770,7 +659,7 @@ export default function MapCanvas({
         try {
           mapRef.current.resize();
         } catch {
-          // map disposed
+          // disposed
         }
       }
     });
@@ -781,7 +670,7 @@ export default function MapCanvas({
         try {
           mapRef.current.resize();
         } catch {
-          // map disposed
+          // disposed
         }
       }
     };
@@ -808,14 +697,9 @@ export default function MapCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /* ── Reactive Sync ──────────────────────────────────────────── */
   useEffect(() => {
     syncDeckLayers();
   }, [syncDeckLayers]);
-
-  useEffect(() => {
-    syncRouteSources();
-  }, [syncRouteSources]);
 
   useEffect(() => {
     maybeFitBounds();
@@ -829,7 +713,6 @@ export default function MapCanvas({
     renderFleetMarkers();
   }, [renderFleetMarkers]);
 
-  /* ── 3D / 2D Camera Toggle ──────────────────────────────────── */
   const toggleCameraMode = () => {
     const map = mapRef.current;
     const next3D = !is3D;
@@ -838,100 +721,142 @@ export default function MapCanvas({
       map.easeTo({
         pitch: next3D ? 50 : 0,
         bearing: next3D ? -17 : 0,
-        duration: 700,
+        duration: 650,
       });
     }
   };
 
+  const activeVehicle = fleetVehicles.find(
+    (v) => v.id === (hoveredVehicleId ?? selectedVehicle),
+  );
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-slate-950">
+    <div className="relative h-full w-full overflow-hidden bg-[#09090B]">
       <div
         ref={containerRef}
         style={{ width: "100%", height: "100%", position: "absolute", inset: 0 }}
       />
 
-      {/* ── Layer Controls & 3D/2D Toggle ──────────────────────── */}
-      <div className="glass-sm pointer-events-auto absolute right-4 top-16 z-10 flex flex-col gap-1.5 p-2 text-[10px]">
+      {/* ── Compact Vertical Map Toolbar (Top Right) ───────────── */}
+      <div className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-lg border border-white/[0.08] bg-[#111114]/95 shadow-lg backdrop-blur-sm">
         <button
+          type="button"
           onClick={toggleCameraMode}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 font-semibold transition-all ${is3D
-            ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-            : "bg-slate-800/60 text-slate-300 border border-slate-700/60"
-            }`}
+          title={is3D ? "Switch to 2D" : "Switch to 3D"}
+          className={`flex h-9 w-9 cursor-pointer items-center justify-center border-b border-white/[0.08] transition-colors ${
+            is3D ? "bg-emerald-500/15 text-emerald-400" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
+          }`}
         >
-          <Box className="h-3 w-3" />
-          <span>{is3D ? "3D View" : "2D View"}</span>
+          <Box className="h-4 w-4" />
         </button>
-
         <button
+          type="button"
           onClick={() => setShowHexes((v) => !v)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${showHexes
-            ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-            : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
-            }`}
+          title="Toggle Thermal Hexes"
+          className={`flex h-9 w-9 cursor-pointer items-center justify-center border-b border-white/[0.08] transition-colors ${
+            showHexes ? "bg-white/[0.07] text-[#F4F4F5]" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
+          }`}
         >
-          <Layers className="h-3 w-3" />
-          <span>Thermal Hexes</span>
+          <Layers className="h-4 w-4" />
         </button>
-
         <button
+          type="button"
           onClick={() => setShowRoutes((v) => !v)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${showRoutes
-            ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
-            : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
-            }`}
+          title="Toggle Routes"
+          className={`flex h-9 w-9 cursor-pointer items-center justify-center border-b border-white/[0.08] transition-colors ${
+            showRoutes ? "bg-white/[0.07] text-emerald-400" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
+          }`}
         >
-          <RouteIcon className="h-3 w-3" />
-          <span>Routes</span>
+          <RouteIcon className="h-4 w-4" />
         </button>
-
         <button
+          type="button"
           onClick={() => setShowChargers((v) => !v)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${showChargers
-            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-            : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
-            }`}
+          title="Toggle Chargers"
+          className={`flex h-9 w-9 cursor-pointer items-center justify-center transition-colors ${
+            showChargers ? "bg-white/[0.07] text-[#F4F4F5]" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
+          }`}
         >
-          <BatteryCharging className="h-3 w-3" />
-          <span>Chargers</span>
+          <BatteryCharging className="h-4 w-4" />
         </button>
       </div>
 
-      {/* ── Compact Temperature Legend ─────────────────────────── */}
-      <div className="glass-sm pointer-events-none absolute bottom-12 left-4 z-10 w-52 px-3 py-2">
-        <div className="mb-1 flex items-center justify-between text-[9px] font-semibold uppercase tracking-wider text-slate-400">
-          <span>H3 Thermal Load</span>
-          <span className="mono text-cyan-400">Res {H3_RESOLUTION}</span>
+      {/* ── Active Vehicle Telemetry Card (Only on Hover/Select) ── */}
+      {activeVehicle && (
+        <div className="pointer-events-none absolute left-3 top-3 z-10 w-52 rounded-lg border border-white/[0.08] bg-[#111114]/95 px-3 py-2.5 shadow-lg backdrop-blur-sm">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[12px] font-semibold text-[#F4F4F5]">
+              {activeVehicle.label}
+            </span>
+            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#A1A1AA]">
+              {activeVehicle.status}
+            </span>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px]">
+            <div>
+              <div className="text-[9px] uppercase text-[#A1A1AA]">Temp</div>
+              <div
+                className={
+                  activeVehicle.batteryTemp > 38 ? "text-amber-400" : "text-[#F4F4F5]"
+                }
+              >
+                {activeVehicle.batteryTemp.toFixed(1)}°
+              </div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase text-[#A1A1AA]">SoC</div>
+              <div className="text-emerald-400">{activeVehicle.batterySoc.toFixed(0)}%</div>
+            </div>
+            <div>
+              <div className="text-[9px] uppercase text-[#A1A1AA]">HVAC</div>
+              <div className="text-[#F4F4F5]">{activeVehicle.hvacPowerKw.toFixed(1)}kW</div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Clean Bottom-Left Temperature & Route Legend ───────── */}
+      <div className="pointer-events-none absolute bottom-3 left-3 z-10 w-60 rounded-lg border border-white/[0.08] bg-[#111114]/95 px-3 py-2.5 shadow-lg backdrop-blur-sm">
+        <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA]">
+          <span>Surface Temp Scale</span>
+          <span className="font-mono">H3 R{H3_RESOLUTION}</span>
         </div>
         <div
-          className="h-2 w-full rounded-full"
+          className="h-2 w-full rounded-sm"
           style={{
             background:
-              "linear-gradient(90deg, #06b6d4 0%, #10b981 25%, #f59e0b 50%, #ff6b00 75%, #ef4444 100%)",
+              "linear-gradient(90deg, #334155 0%, #3b82c8 25%, #10b981 52%, #f59e0b 72%, #ef4444 100%)",
           }}
         />
-        <div className="mono mt-1 flex justify-between text-[9px] text-slate-300">
-          <span>{tempMin.toFixed(1)}°C</span>
-          <span>{((tempMin + tempMax) / 2).toFixed(1)}°C</span>
-          <span>{tempMax.toFixed(1)}°C</span>
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-[#A1A1AA]">
+          <span>10°C</span>
+          <span>25°C</span>
+          <span className="text-amber-400">35°C</span>
+          <span className="text-red-400">45°C+</span>
+        </div>
+        <div className="mt-2 flex items-center gap-3 border-t border-white/[0.08] pt-2 text-[10px] text-[#A1A1AA]">
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-[2px] w-4 border-t-2 border-dashed border-[#94A3B8]" />
+            Shortest
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block h-[3px] w-4 rounded-full bg-[#10B981]" />
+            Optimal
+          </span>
         </div>
       </div>
 
       {/* ── Hover Tooltip ──────────────────────────────────────── */}
       {tooltip && (
         <div
-          className="glass-sm pointer-events-none absolute z-30 min-w-[180px] px-3 py-2 text-[10px] shadow-xl"
-          style={{
-            left: tooltip.x,
-            top: tooltip.y,
-            borderColor: `${tooltip.accent}66`,
-          }}
+          className="pointer-events-none absolute z-30 min-w-[180px] rounded-md border border-white/[0.12] bg-[#111114]/95 px-3 py-2 text-[11px] shadow-xl backdrop-blur-sm"
+          style={{ left: tooltip.x, top: tooltip.y }}
         >
-          <div className="font-bold" style={{ color: tooltip.accent }}>
+          <div className="font-semibold" style={{ color: tooltip.accent }}>
             {tooltip.title}
           </div>
           {tooltip.lines.map((line, i) => (
-            <div key={i} className="mono text-slate-300">
+            <div key={i} className="font-mono text-[10px] text-[#F4F4F5]/90">
               {line}
             </div>
           ))}
