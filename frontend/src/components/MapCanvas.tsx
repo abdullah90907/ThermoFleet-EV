@@ -11,7 +11,7 @@ import {
   type IControl,
   type StyleSpecification,
 } from "maplibre-gl";
-import { MapboxOverlay } from "@deck.gl/mapbox";
+import { MapLibreOverlay } from "@deck.gl/maplibre";
 import { H3HexagonLayer } from "@deck.gl/geo-layers";
 import { ScatterplotLayer } from "@deck.gl/layers";
 import { latLngToCell } from "h3-js";
@@ -273,7 +273,7 @@ export default function MapCanvas({
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MaplibreMap | null>(null);
-  const overlayRef = useRef<MapboxOverlay | null>(null);
+  const overlayRef = useRef<MapLibreOverlay | null>(null);
   const isMapLoaded = useRef<boolean>(false);
   const originMarkerRef = useRef<Marker | null>(null);
   const destMarkerRef = useRef<Marker | null>(null);
@@ -680,7 +680,7 @@ export default function MapCanvas({
 
     map.addControl(new NavigationControl({ showCompass: true }), "bottom-left");
 
-    const overlay = new MapboxOverlay({
+    const overlay = new MapLibreOverlay({
       interleaved: false,
       layers: [],
     });
