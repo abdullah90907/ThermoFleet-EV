@@ -37,8 +37,11 @@ export async function fetchHealth(): Promise<HealthResponse> {
 export async function fetchThermalGrid(
   bbox?: number[],
   city?: string,
+  heatwaveReplay = false,
 ): Promise<ThermalGridResponse> {
-  const payload: Record<string, unknown> = {};
+  const payload: Record<string, unknown> = {
+    heatwave_replay: heatwaveReplay,
+  };
   if (bbox) {
     payload.bbox = bbox;
     payload.resolution = "20m";
@@ -65,12 +68,14 @@ export async function calculateRoute(
   vehicleBattery = 75.0,
   maxThreshold = 35.0,
   hour?: number,
+  heatwaveReplay = false,
 ): Promise<RouteComparisonResponse> {
   const body: Record<string, unknown> = {
     origin,
     destination,
     vehicle_battery_kwh: vehicleBattery,
     max_ambient_threshold_c: maxThreshold,
+    heatwave_replay: heatwaveReplay,
   };
   if (typeof hour === "number" && Number.isFinite(hour)) {
     body.hour = Math.max(0, Math.min(23, Math.round(hour)));

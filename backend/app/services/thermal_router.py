@@ -12,10 +12,40 @@ from app.schemas.route_schema import (
     RouteComparisonResponse,
     RoutePathSummary,
 )
+from app.schemas.thermal_schema import ThermalCell
 
 logger = logging.getLogger(__name__)
 
 EdgeTelemetryMap = Dict[Tuple[Any, Any, Any], Dict[str, Any]]
+
+
+def scale_cells_for_heatwave(
+    cells: List[ThermalCell],
+    min_temp_c: float = 36.0,
+    max_temp_c: float = 47.5,
+) -> List[ThermalCell]:
+    """Deterministically scale thermal grid cells into a Phoenix summer heatwave range (36.0–47.5°C)."""
+    if not cells:
+        return cells
+    temps = [float(c.temperature_c) for c in cells]
+    t_min = min(temps)
+    t_max = max(temps)
+    span = max(t_max - t_min, 1e-6)
+
+    scaled: List[ThermalCell] = []
+    for c in cells:
+        norm = (float(c.temperature_c) - t_min) / span
+        new_temp = round(min_temp_c + norm * (max_temp_c - min_temp_c), 2)
+        scaled.append(
+            ThermalCell(
+                latitude=c.latitude,
+                longitude=c.longitude,
+                temperature_c=new_temp,
+                persistence_hours=round(max(2.0, c.persistence_hours + norm * 4.0), 1),
+                exceedance_flag=new_temp >= 40.0,
+            )
+        )
+    return scaled
 
 
 def apply_diurnal_scaling(base_temp_c: float, hour: Optional[int]) -> float:

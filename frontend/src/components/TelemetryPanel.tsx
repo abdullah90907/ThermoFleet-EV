@@ -94,7 +94,7 @@ export default function TelemetryPanel({
   });
 
   return (
-    <aside className="flex h-full w-[340px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-white/[0.08] bg-[#111114] p-4 text-[#F4F4F5]">
+    <aside className="flex h-full w-[340px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-white/[0.08] bg-[#111114] p-4 pb-16 text-[#F4F4F5]">
       {/* Section: KPI Metrics */}
       <div>
         <div className="mb-2 flex items-center justify-between">

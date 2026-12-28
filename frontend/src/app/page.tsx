@@ -5,7 +5,6 @@ import React, {
   useEffect,
   useCallback,
   useRef,
-  useMemo,
   useSyncExternalStore,
 } from "react";
 import dynamic from "next/dynamic";
@@ -54,40 +53,6 @@ const DEFAULT_CITY = "Phoenix, AZ";
 const DEFAULT_PHOENIX_BBOX = [33.44, -112.085, 33.475, -112.045];
 const DEFAULT_ORIGIN: Coordinate = { latitude: 33.4484, longitude: -112.074 };
 const DEFAULT_DESTINATION: Coordinate = { latitude: 33.4684, longitude: -112.054 };
-const HEATWAVE_TARGET_AMBIENT_C = 44.0;
-
-function solarOffsetForHour(hour: number): number {
-  const peak = Math.cos(((13 - 14) * 15 * Math.PI) / 180);
-  const curr = Math.cos(((hour - 14) * 15 * Math.PI) / 180);
-  return 5.5 * (curr - peak);
-}
-
-function applyThermalMode(
-  baseCells: ThermalCell[],
-  hour: number,
-  heatwaveReplay: boolean,
-): { cells: ThermalCell[]; replayOffset: number } {
-  if (baseCells.length === 0) return { cells: [], replayOffset: 0 };
-
-  const hourOffset = solarOffsetForHour(hour);
-  let replayOffset = 0;
-
-  if (heatwaveReplay) {
-    const avgBase =
-      baseCells.reduce((sum, c) => sum + c.temperature_c, 0) / baseCells.length;
-    replayOffset = Math.max(0, HEATWAVE_TARGET_AMBIENT_C - avgBase);
-  }
-
-  const cells = baseCells.map((c) => {
-    const temp = parseFloat((c.temperature_c + hourOffset + replayOffset).toFixed(1));
-    return {
-      ...c,
-      temperature_c: temp,
-      exceedance_flag: temp >= 40.0,
-    };
-  });
-  return { cells, replayOffset };
-}
 
 /* ── Fleet Baseline ───────────────────────────────────────────── */
 const INITIAL_FLEET: FleetVehicle[] = [
@@ -153,8 +118,9 @@ export default function Home() {
   const [apiOnline, setApiOnline] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("OFFLINE");
   const [cityKey, setCityKey] = useState<string>(DEFAULT_CITY);
-  const [baseThermalCells, setBaseThermalCells] = useState<ThermalCell[]>([]);
-  const [rawRouteData, setRawRouteData] = useState<RouteComparisonResponse | null>(null);
+  const [currentBbox, setCurrentBbox] = useState<number[]>(DEFAULT_PHOENIX_BBOX);
+  const [thermalCells, setThermalCells] = useState<ThermalCell[]>([]);
+  const [routeData, setRouteData] = useState<RouteComparisonResponse | null>(null);
   const [forecast, setForecast] = useState<ThermalForecastResponse | null>(null);
   const [forecastLoading, setForecastLoading] = useState(false);
   const [origin, setOrigin] = useState<Coordinate>(DEFAULT_ORIGIN);
@@ -164,65 +130,12 @@ export default function Home() {
   const [heatwaveReplay, setHeatwaveReplay] = useState(false);
 
   const hasInitialized = useRef(false);
+  const hasAutoCheckedReplayRef = useRef(false);
   const timeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [fleetVehicles] = useState<FleetVehicle[]>(INITIAL_FLEET);
   const [selectedVehicle, setSelectedVehicle] = useState<string | null>(null);
   const [timeOfDay, setTimeOfDay] = useState<number>(13.0);
-
-  const { cells: thermalCells, replayOffset } = useMemo(
-    () => applyThermalMode(baseThermalCells, timeOfDay, heatwaveReplay),
-    [baseThermalCells, timeOfDay, heatwaveReplay],
-  );
-
-  // Reflect Heatwave Replay offset cleanly onto route telemetry when replay is active
-  const routeData = useMemo<RouteComparisonResponse | null>(() => {
-    if (!rawRouteData) return null;
-    if (!heatwaveReplay || replayOffset <= 0) return rawRouteData;
-
-    const shiftRoute = (r: RouteComparisonResponse["fastest_route"]) => {
-      const avg = parseFloat((r.average_temperature_c + replayOffset).toFixed(1));
-      const max = parseFloat((r.max_temperature_c + replayOffset).toFixed(1));
-      const excessHrs =
-        avg > 35 ? (r.total_time_seconds / 3600) * Math.min(6, 1.5 + 0.35 * (avg - 35)) : 0;
-      const exposure = avg > 35 ? parseFloat(((r.total_time_seconds * (avg - 35)) / 60).toFixed(2)) : 0;
-      return {
-        ...r,
-        average_temperature_c: avg,
-        max_temperature_c: max,
-        battery_cooling_energy_kwh: parseFloat(excessHrs.toFixed(3)),
-        thermal_exposure_score: exposure,
-      };
-    };
-
-    const fast = shiftRoute(rawRouteData.fastest_route);
-    const cool = shiftRoute(rawRouteData.cool_route);
-    const energySaved = parseFloat(
-      Math.max(0, fast.battery_cooling_energy_kwh - cool.battery_cooling_energy_kwh).toFixed(3),
-    );
-    const degPct =
-      fast.thermal_exposure_score > 0
-        ? parseFloat(
-            Math.max(
-              0,
-              Math.min(
-                100,
-                ((fast.thermal_exposure_score - cool.thermal_exposure_score) /
-                  fast.thermal_exposure_score) *
-                  100,
-              ),
-            ).toFixed(1),
-          )
-        : 0;
-
-    return {
-      ...rawRouteData,
-      fastest_route: fast,
-      cool_route: cool,
-      energy_saved_kwh: energySaved,
-      degradation_reduction_percent: degPct,
-    };
-  }, [rawRouteData, heatwaveReplay, replayOffset]);
 
   /* ── Health Poll ─────────────────────────────────────────────── */
   useEffect(() => {
@@ -232,7 +145,9 @@ export default function Home() {
         const health = await fetchHealth();
         if (!active) return;
         setApiOnline(true);
-        if (health.data_source) setDataSource(health.data_source);
+        if (health.data_source && !heatwaveReplay) {
+          setDataSource(health.data_source);
+        }
       } catch {
         if (!active) return;
         setApiOnline(false);
@@ -245,7 +160,7 @@ export default function Home() {
       active = false;
       clearInterval(id);
     };
-  }, []);
+  }, [heatwaveReplay]);
 
   useEffect(() => {
     return () => {
@@ -253,28 +168,26 @@ export default function Home() {
     };
   }, []);
 
-  /* ── Route Calculation ───────────────────────────────────────── */
+  /* ── Authentic Backend Route Calculation ─────────────────────── */
   const executeRouteCalculation = useCallback(
     async (
       startCoord: Coordinate,
       endCoord: Coordinate,
       hour?: number,
       replay = false,
-      baseCellsForThreshold?: ThermalCell[],
     ) => {
       setLoading(true);
       try {
-        // In Heatwave Replay, lower backend threshold to base median so routing actively avoids urban core heat
-        let threshold = 35.0;
-        if (replay && baseCellsForThreshold && baseCellsForThreshold.length > 0) {
-          const avg =
-            baseCellsForThreshold.reduce((s, c) => s + c.temperature_c, 0) /
-            baseCellsForThreshold.length;
-          threshold = Math.max(0, parseFloat((avg - 1.5).toFixed(1)));
-        }
-        const result = await calculateRoute(startCoord, endCoord, 75.0, threshold, hour);
+        const result = await calculateRoute(
+          startCoord,
+          endCoord,
+          75.0,
+          35.0,
+          hour,
+          replay,
+        );
         if (result && result.fastest_route && result.cool_route) {
-          setRawRouteData(result);
+          setRouteData(result);
           if (result.data_source) setDataSource(result.data_source);
         }
       } catch (err) {
@@ -286,13 +199,13 @@ export default function Home() {
     [],
   );
 
-  /* ── Thermal Grid + Forecast Fetch ───────────────────────────── */
+  /* ── Authentic Backend Thermal Grid Fetch ────────────────────── */
   const executeThermalGridFetch = useCallback(
-    async (bbox: number[], city: string) => {
+    async (bbox: number[], city: string, replay = false) => {
       try {
-        const grid = await fetchThermalGrid(bbox, city);
+        const grid = await fetchThermalGrid(bbox, city, replay);
         if (grid && grid.cells && grid.cells.length > 0) {
-          setBaseThermalCells(grid.cells);
+          setThermalCells(grid.cells);
           if (grid.data_source) setDataSource(grid.data_source);
           return grid.cells;
         }
@@ -316,26 +229,60 @@ export default function Home() {
     }
   }, []);
 
-  /* ── Initial Load ────────────────────────────────────────────── */
+  /* ── Initial Load (auto-enable backend Heatwave Replay if live ambient < 25°C) */
   useEffect(() => {
     if (!isClient || hasInitialized.current) return;
     hasInitialized.current = true;
-    executeThermalGridFetch(DEFAULT_PHOENIX_BBOX, DEFAULT_CITY);
     executeForecastFetch(DEFAULT_CITY);
-    executeRouteCalculation(DEFAULT_ORIGIN, DEFAULT_DESTINATION, 13, false);
+
+    void (async () => {
+      const liveCells = await executeThermalGridFetch(
+        DEFAULT_PHOENIX_BBOX,
+        DEFAULT_CITY,
+        false,
+      );
+      let useReplay = false;
+      if (!hasAutoCheckedReplayRef.current && liveCells.length > 0) {
+        hasAutoCheckedReplayRef.current = true;
+        const avgSurface =
+          liveCells.reduce((s, c) => s + c.temperature_c, 0) / liveCells.length;
+        const estAmbient = avgSurface - 4.5;
+        if (estAmbient < 25) {
+          useReplay = true;
+          setHeatwaveReplay(true);
+          setTimeOfDay(14);
+          await executeThermalGridFetch(DEFAULT_PHOENIX_BBOX, DEFAULT_CITY, true);
+        }
+      }
+      await executeRouteCalculation(
+        DEFAULT_ORIGIN,
+        DEFAULT_DESTINATION,
+        useReplay ? 14 : 13,
+        useReplay,
+      );
+    })();
   }, [isClient, executeThermalGridFetch, executeForecastFetch, executeRouteCalculation]);
 
   const handleMarkerDrag = useCallback(
     (type: "origin" | "destination", coord: Coordinate) => {
       if (type === "origin") {
         setOrigin(coord);
-        executeRouteCalculation(coord, destination, Math.round(timeOfDay), heatwaveReplay, baseThermalCells);
+        executeRouteCalculation(coord, destination, Math.round(timeOfDay), heatwaveReplay);
       } else {
         setDestination(coord);
-        executeRouteCalculation(origin, coord, Math.round(timeOfDay), heatwaveReplay, baseThermalCells);
+        executeRouteCalculation(origin, coord, Math.round(timeOfDay), heatwaveReplay);
       }
     },
-    [origin, destination, timeOfDay, heatwaveReplay, baseThermalCells, executeRouteCalculation],
+    [origin, destination, timeOfDay, heatwaveReplay, executeRouteCalculation],
+  );
+
+  const handleCustomRoute = useCallback(
+    (newOrigin: Coordinate, newDest: Coordinate) => {
+      setOrigin(newOrigin);
+      setDestination(newDest);
+      executeRouteCalculation(newOrigin, newDest, Math.round(timeOfDay), heatwaveReplay);
+    },
+    [timeOfDay, heatwaveReplay, executeRouteCalculation],
   );
 
   const handleSelectCity = useCallback(
@@ -344,23 +291,25 @@ export default function Home() {
       const newDest = { latitude: lat + 0.02, longitude: lng + 0.02 };
       const newBbox = [lat - 0.025, lng - 0.025, lat + 0.025, lng + 0.025];
       setCityKey(label);
+      setCurrentBbox(newBbox);
       setOrigin(newOrigin);
       setDestination(newDest);
       executeForecastFetch(label);
-      const cells = await executeThermalGridFetch(newBbox, label);
-      executeRouteCalculation(newOrigin, newDest, Math.round(timeOfDay), heatwaveReplay, cells);
+      await executeThermalGridFetch(newBbox, label, heatwaveReplay);
+      await executeRouteCalculation(newOrigin, newDest, Math.round(timeOfDay), heatwaveReplay);
     },
     [executeThermalGridFetch, executeForecastFetch, executeRouteCalculation, timeOfDay, heatwaveReplay],
   );
 
   const handleToggleHeatwave = useCallback(
-    (enabled: boolean) => {
+    async (enabled: boolean) => {
       setHeatwaveReplay(enabled);
       const targetHour = enabled ? 14 : Math.round(timeOfDay);
       if (enabled) setTimeOfDay(14);
-      executeRouteCalculation(origin, destination, targetHour, enabled, baseThermalCells);
+      await executeThermalGridFetch(currentBbox, cityKey, enabled);
+      await executeRouteCalculation(origin, destination, targetHour, enabled);
     },
-    [origin, destination, timeOfDay, baseThermalCells, executeRouteCalculation],
+    [origin, destination, currentBbox, cityKey, timeOfDay, executeThermalGridFetch, executeRouteCalculation],
   );
 
   const handleTimeChange = useCallback(
@@ -368,10 +317,10 @@ export default function Home() {
       setTimeOfDay(hour);
       if (timeDebounceRef.current) clearTimeout(timeDebounceRef.current);
       timeDebounceRef.current = setTimeout(() => {
-        executeRouteCalculation(origin, destination, Math.round(hour), heatwaveReplay, baseThermalCells);
+        void executeRouteCalculation(origin, destination, Math.round(hour), heatwaveReplay);
       }, 350);
     },
-    [origin, destination, heatwaveReplay, baseThermalCells, executeRouteCalculation],
+    [origin, destination, heatwaveReplay, executeRouteCalculation],
   );
 
   const handleSelectVehicle = useCallback((id: string) => {
@@ -428,6 +377,7 @@ export default function Home() {
             timeOfDay={timeOfDay}
             heatwaveReplay={heatwaveReplay}
             onMarkerDrag={handleMarkerDrag}
+            onCustomRoute={handleCustomRoute}
             onSelectVehicle={handleSelectVehicle}
           />
 

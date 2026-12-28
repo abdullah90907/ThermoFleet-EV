@@ -27,17 +27,21 @@ from app.services.thermal_forecaster import (
     forecast_temperature_12h,
     history_records_to_dataframe,
 )
-from app.services.thermal_router import thermal_router
+from app.services.thermal_router import scale_cells_for_heatwave, thermal_router
 
 # Singleton FortyGuard client instance
 fortyguard_client = FortyGuardClient()
 
 
 class ThermalGridRequestExt(ThermalGridRequest):
-    """Thermal grid request extended with optional city name."""
+    """Thermal grid request extended with optional city name and heatwave replay flag."""
 
     city: Optional[str] = Field(
         default=None, description="Optional city label overriding DEFAULT_CITY"
+    )
+    heatwave_replay: bool = Field(
+        default=False,
+        description="Scale grid into Phoenix summer heatwave (36.0–47.5°C) when true",
     )
 
 
@@ -50,13 +54,17 @@ class ThermalGridResponseExt(ThermalGridResponse):
 
 
 class RouteRequestExt(RouteRequest):
-    """Route request extended with optional hour of day (0-23)."""
+    """Route request extended with optional hour of day (0-23) and heatwave replay flag."""
 
     hour: Optional[int] = Field(
         default=None,
         ge=0,
         le=23,
         description="Optional hour of day (0-23) for dynamic diurnal thermal scaling",
+    )
+    heatwave_replay: bool = Field(
+        default=False,
+        description="Scale thermal grid into Phoenix summer heatwave (36.0–47.5°C) before routing",
     )
 
 
@@ -175,16 +183,26 @@ async def thermal_forecast(
 )
 async def test_grid(
     request: Optional[ThermalGridRequestExt] = None,
+    heatwave_replay: bool = Query(
+        default=False,
+        description="Scale thermal grid to Phoenix summer heatwave (36.0–47.5°C)",
+    ),
 ) -> ThermalGridResponseExt:
     """Retrieve high-density microclimate thermal grid telemetry from Open-Meteo."""
     try:
         bbox = request.bbox if request and request.bbox else settings.DEFAULT_BBOX
         resolution = request.resolution if request and request.resolution else "20m"
         city = request.city if request else None
+        replay = bool(heatwave_replay or (request and request.heatwave_replay))
 
         response, data_source = await open_meteo_client.get_heat_intelligence(
             bbox=bbox, resolution=resolution, city=city
         )
+        if replay:
+            scaled_cells = scale_cells_for_heatwave(response.cells, 36.0, 47.5)
+            response = response.model_copy(update={"cells": scaled_cells})
+            data_source = "SIM"
+
         return ThermalGridResponseExt(
             **response.model_dump(),
             data_source=data_source,
@@ -241,12 +259,16 @@ async def calculate_route(request: RouteRequestExt) -> RouteComparisonResponseEx
         thermal_response, data_source = await open_meteo_client.get_heat_intelligence(
             bbox=bbox, resolution="20m", hour=request.hour
         )
+        thermal_cells = thermal_response.cells
+        if request.heatwave_replay:
+            thermal_cells = scale_cells_for_heatwave(thermal_cells, 36.0, 47.5)
+            data_source = "SIM"
 
         # 3. Non-mutating KD-Tree matching off the event loop
         edge_telemetry = await asyncio.to_thread(
             spatial_matcher.match_temperatures_to_edges,
             graph,
-            thermal_response.cells,
+            thermal_cells,
         )
 
         # 4. Compute standard vs cool routes with per-request weights off the event loop
