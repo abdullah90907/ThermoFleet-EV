@@ -1,4 +1,4 @@
-"""Autonomous Fleet Dispatch AI Agent using LangGraph ReAct (create_react_agent + InMemorySaver) with Groq LLM."""
+"""Autonomous Fleet Dispatch AI Agent using LangChain v1 create_agent + InMemorySaver with Groq LLM."""
 
 import inspect
 import logging
@@ -14,11 +14,11 @@ except ImportError:
     ChatGroq = None
 
 try:
+    from langchain.agents import create_agent
     from langgraph.checkpoint.memory import InMemorySaver
-    from langgraph.prebuilt import create_react_agent
 except ImportError:
     InMemorySaver = None
-    create_react_agent = None
+    create_agent = None
 
 from app.agents.agent_tools import (
     analyze_route_thermal_risk,
@@ -144,7 +144,7 @@ class FleetAgent:
             and not str(self.api_key).startswith("mock")
             and len(str(self.api_key)) > 10
         )
-        if has_real_key and ChatGroq and create_react_agent and InMemorySaver:
+        if has_real_key and ChatGroq and create_agent and InMemorySaver:
             try:
                 self.llm = ChatGroq(
                     api_key=self.api_key,
@@ -152,25 +152,25 @@ class FleetAgent:
                     temperature=0.1,
                 )
                 self.checkpointer = InMemorySaver()
-                sig = inspect.signature(create_react_agent)
+                sig = inspect.signature(create_agent)
                 kwargs: Dict[str, Any] = {
                     "model": self.llm,
                     "tools": self.tools,
                     "checkpointer": self.checkpointer,
                 }
-                if "prompt" in sig.parameters:
+                if "system_prompt" in sig.parameters:
+                    kwargs["system_prompt"] = SYSTEM_PROMPT
+                elif "prompt" in sig.parameters:
                     kwargs["prompt"] = SYSTEM_PROMPT
-                elif "state_modifier" in sig.parameters:
-                    kwargs["state_modifier"] = SYSTEM_PROMPT
 
-                self.agent = create_react_agent(**kwargs)
+                self.agent = create_agent(**kwargs)
                 logger.info(
-                    "FleetAgent initialized with LangGraph ReAct + Groq model: %s",
+                    "FleetAgent initialized with LangChain create_agent + Groq model: %s",
                     self.model_name,
                 )
             except Exception as exc:
                 logger.warning(
-                    "Failed to initialize LangGraph ReAct agent: %s. Heuristic fallback armed.",
+                    "Failed to initialize LangChain create_agent: %s. Heuristic fallback armed.",
                     exc,
                 )
 

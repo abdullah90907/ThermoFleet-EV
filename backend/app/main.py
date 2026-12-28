@@ -6,21 +6,27 @@ Enterprise microclimate navigation, electrothermal fleet dispatch, and autonomou
 import asyncio
 import math
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Dict, Optional
+from typing import Any, AsyncIterator, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from app import __version__
 from app.agents.fleet_agent import fleet_agent
 from app.clients.fortyguard_client import FortyGuardClient
+from app.clients.open_meteo_client import open_meteo_client, resolve_city_coords
 from app.config import settings
 from app.schemas.agent_schema import AgentChatRequest, AgentChatResponse
 from app.schemas.route_schema import RouteComparisonResponse, RouteRequest
 from app.schemas.thermal_schema import ThermalGridRequest, ThermalGridResponse
 from app.services.graph_engine import graph_engine
 from app.services.spatial_matcher import spatial_matcher
+from app.services.thermal_forecaster import (
+    MODEL_NAME as CHRONOS_MODEL_NAME,
+    forecast_temperature_12h,
+    history_records_to_dataframe,
+)
 from app.services.thermal_router import thermal_router
 
 # Singleton FortyGuard client instance
@@ -62,10 +68,25 @@ class RouteComparisonResponseExt(RouteComparisonResponse):
     )
 
 
-def _configured_thermal_source() -> str:
-    """Return configured FortyGuard data source mode without making an outbound request."""
-    key = settings.FORTYGUARD_API_KEY or ""
-    return "LIVE" if key and "mock" not in key.lower() else "SIM"
+class ThermalForecastPoint(BaseModel):
+    """Single hourly quantile forecast point from Chronos-2."""
+
+    hour: str
+    timestamp: str
+    p10: float
+    p50: float
+    p90: float
+
+
+class ThermalForecastResponse(BaseModel):
+    """12-hour probabilistic temperature forecast response."""
+
+    city: str
+    model: str = CHRONOS_MODEL_NAME
+    data_source: str = "SIM"
+    forecast_source: str = "FALLBACK"
+    horizon_hours: int = 12
+    forecast: List[ThermalForecastPoint]
 
 
 @asynccontextmanager
@@ -100,14 +121,49 @@ app.add_middleware(
     status_code=status.HTTP_200_OK,
 )
 async def health_check() -> Dict[str, Any]:
-    """Return API operational status, version, and data source flags."""
+    """Return API operational status, version, and live Open-Meteo data source status."""
+    data_source = await open_meteo_client.check_reachable()
     return {
         "status": "ok",
         "version": __version__,
         "service": "ThermoFleet EV",
-        "data_source": _configured_thermal_source(),
+        "data_source": data_source,
+        "provider": "open-meteo",
         "agent_source": fleet_agent.data_source,
     }
+
+
+@app.get(
+    "/api/v1/thermal/forecast",
+    tags=["Thermal Intelligence"],
+    summary="12-Hour Probabilistic Thermal Forecast (Chronos-2)",
+    response_model=ThermalForecastResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def thermal_forecast(
+    city: str = Query(default="Phoenix", description="City name for thermal forecast")
+) -> ThermalForecastResponse:
+    """Fetch 48h Open-Meteo history and return Chronos-2 12-hour quantile forecast (p10/p50/p90)."""
+    try:
+        city_label, lat, lng = resolve_city_coords(city)
+        records, data_source = await open_meteo_client.fetch_hourly_weather(lat, lng)
+        history_df = history_records_to_dataframe(records, item_id=city_label)
+        points, forecast_source = await asyncio.to_thread(
+            forecast_temperature_12h, history_df, 12
+        )
+        return ThermalForecastResponse(
+            city=city_label,
+            model=CHRONOS_MODEL_NAME,
+            data_source=data_source,
+            forecast_source=forecast_source,
+            horizon_hours=len(points),
+            forecast=[ThermalForecastPoint(**p) for p in points],
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Thermal forecast failed: {str(exc)}",
+        ) from exc
 
 
 @app.post(
@@ -120,13 +176,13 @@ async def health_check() -> Dict[str, Any]:
 async def test_grid(
     request: Optional[ThermalGridRequestExt] = None,
 ) -> ThermalGridResponseExt:
-    """Retrieve microclimate thermal grid telemetry for the given bounding box."""
+    """Retrieve high-density microclimate thermal grid telemetry from Open-Meteo."""
     try:
         bbox = request.bbox if request and request.bbox else settings.DEFAULT_BBOX
         resolution = request.resolution if request and request.resolution else "20m"
         city = request.city if request else None
 
-        response, data_source = await fortyguard_client.get_heat_intelligence_with_source(
+        response, data_source = await open_meteo_client.get_heat_intelligence(
             bbox=bbox, resolution=resolution, city=city
         )
         return ThermalGridResponseExt(
@@ -181,9 +237,9 @@ async def calculate_route(request: RouteRequestExt) -> RouteComparisonResponseEx
             dist_radius,
         )
 
-        # 2. Fetch microclimate thermal intelligence asynchronously
-        thermal_response, data_source = await fortyguard_client.get_heat_intelligence_with_source(
-            bbox=bbox, resolution="20m"
+        # 2. Fetch microclimate thermal intelligence from Open-Meteo primary provider
+        thermal_response, data_source = await open_meteo_client.get_heat_intelligence(
+            bbox=bbox, resolution="20m", hour=request.hour
         )
 
         # 3. Non-mutating KD-Tree matching off the event loop
@@ -194,6 +250,7 @@ async def calculate_route(request: RouteRequestExt) -> RouteComparisonResponseEx
         )
 
         # 4. Compute standard vs cool routes with per-request weights off the event loop
+        # (Open-Meteo already selected the requested hour observation, so pass hour=None to avoid double scaling)
         comparison = await asyncio.to_thread(
             thermal_router.calculate_routes,
             origin,
@@ -202,7 +259,7 @@ async def calculate_route(request: RouteRequestExt) -> RouteComparisonResponseEx
             request.vehicle_battery_kwh,
             request.max_ambient_threshold_c,
             edge_telemetry,
-            request.hour,
+            None,
         )
 
         return RouteComparisonResponseExt(

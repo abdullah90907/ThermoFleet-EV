@@ -1,7 +1,5 @@
 """LangChain structured tools for autonomous thermal fleet dispatch reasoning."""
 
-import asyncio
-import concurrent.futures
 import logging
 import math
 import os
@@ -10,7 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import httpx
 from langchain_core.tools import tool
 
-from app.clients.fortyguard_client import FortyGuardClient
+from app.clients.open_meteo_client import open_meteo_client
 from app.schemas.route_schema import Coordinate
 from app.services.graph_engine import graph_engine
 from app.services.spatial_matcher import spatial_matcher
@@ -45,17 +43,6 @@ _PHOENIX_FALLBACK_STATIONS: List[Dict[str, Any]] = [
         "longitude": -112.0738,
     },
 ]
-
-
-def _run_async(coro: Any) -> Any:
-    """Execute an async coroutine safely from synchronous tool code."""
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, coro).result()
 
 
 def fetch_nearby_charging_stations(
@@ -122,12 +109,6 @@ def fetch_nearby_charging_stations(
     return fallback
 
 
-async def _fetch_thermal_intelligence(bbox: List[float]) -> Tuple[Any, str]:
-    """Retrieve heat intelligence via FortyGuardClient and ensure session cleanup."""
-    async with FortyGuardClient() as client:
-        return await client.get_heat_intelligence_with_source(bbox=bbox)
-
-
 @tool
 def analyze_route_thermal_risk(
     origin_lat: float,
@@ -176,7 +157,9 @@ def analyze_route_thermal_risk(
             center_lat=center_lat, center_lng=center_lng, dist_meters=dist_radius
         )
 
-        thermal_response, data_source = _run_async(_fetch_thermal_intelligence(bbox))
+        thermal_response, data_source = open_meteo_client.get_heat_intelligence_sync(
+            bbox=bbox, hour=hour
+        )
 
         edge_telemetry = spatial_matcher.match_temperatures_to_edges(
             graph=graph, thermal_cells=thermal_response.cells
@@ -189,7 +172,7 @@ def analyze_route_thermal_risk(
             vehicle_battery_kwh=75.0,
             max_ambient_threshold_c=35.0,
             edge_telemetry=edge_telemetry,
-            hour=hour,
+            hour=None,
         )
 
         fastest = comparison.fastest_route

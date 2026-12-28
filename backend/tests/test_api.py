@@ -34,14 +34,15 @@ def test_thermal_test_grid_endpoint_default(client):
     data = response.json()
     assert data["location"] == settings.DEFAULT_CITY
     assert data["resolution"] == "20m"
-    assert data["total_cells"] == 100
-    assert len(data["cells"]) == 100
+    assert data["total_cells"] == 256
+    assert len(data["cells"]) == 256
+    assert data["data_source"] in ("LIVE", "SIM")
 
     first_cell = data["cells"][0]
     assert "latitude" in first_cell
     assert "longitude" in first_cell
     assert "temperature_c" in first_cell
-    assert 32.0 <= first_cell["temperature_c"] <= 48.0
+    assert -10.0 <= first_cell["temperature_c"] <= 60.0
     assert "persistence_hours" in first_cell
     assert "exceedance_flag" in first_cell
 
@@ -55,8 +56,9 @@ def test_thermal_test_grid_endpoint_custom_bbox(client):
     response = client.post("/api/v1/thermal/test-grid", json=payload)
     assert response.status_code == 200
     data = response.json()
-    assert data["total_cells"] == 100
-    assert len(data["cells"]) == 100
+    assert data["total_cells"] == 256
+    assert len(data["cells"]) == 256
+    assert data["data_source"] in ("LIVE", "SIM")
 
 
 @pytest.mark.asyncio
