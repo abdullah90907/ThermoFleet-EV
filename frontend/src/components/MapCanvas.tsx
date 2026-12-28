@@ -854,11 +854,10 @@ export default function MapCanvas({
       <div className="glass-sm pointer-events-auto absolute right-4 top-16 z-10 flex flex-col gap-1.5 p-2 text-[10px]">
         <button
           onClick={toggleCameraMode}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 font-semibold transition-all ${
-            is3D
-              ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-              : "bg-slate-800/60 text-slate-300 border border-slate-700/60"
-          }`}
+          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 font-semibold transition-all ${is3D
+            ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
+            : "bg-slate-800/60 text-slate-300 border border-slate-700/60"
+            }`}
         >
           <Box className="h-3 w-3" />
           <span>{is3D ? "3D View" : "2D View"}</span>
@@ -866,11 +865,10 @@ export default function MapCanvas({
 
         <button
           onClick={() => setShowHexes((v) => !v)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${
-            showHexes
-              ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
-              : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
-          }`}
+          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${showHexes
+            ? "bg-amber-500/15 text-amber-300 border border-amber-500/30"
+            : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
+            }`}
         >
           <Layers className="h-3 w-3" />
           <span>Thermal Hexes</span>
@@ -878,11 +876,10 @@ export default function MapCanvas({
 
         <button
           onClick={() => setShowRoutes((v) => !v)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${
-            showRoutes
-              ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
-              : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
-          }`}
+          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${showRoutes
+            ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
+            : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
+            }`}
         >
           <RouteIcon className="h-3 w-3" />
           <span>Routes</span>
@@ -890,11 +887,10 @@ export default function MapCanvas({
 
         <button
           onClick={() => setShowChargers((v) => !v)}
-          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${
-            showChargers
-              ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-              : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
-          }`}
+          className={`flex cursor-pointer items-center gap-1.5 rounded px-2 py-1 transition-all ${showChargers
+            ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+            : "bg-slate-800/40 text-slate-500 border border-slate-700/40"
+            }`}
         >
           <BatteryCharging className="h-3 w-3" />
           <span>Chargers</span>
