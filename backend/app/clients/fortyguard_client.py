@@ -4,7 +4,7 @@ import asyncio
 import logging
 import math
 import random
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import aiohttp
 
@@ -36,7 +36,7 @@ class FortyGuardClient:
         self.polling_max_retries = (
             polling_max_retries
             if polling_max_retries is not None
-            else 5  # Fast fallback retry limit
+            else settings.POLLING_MAX_RETRIES
         )
         self._session = session
         self._owns_session = False
@@ -132,7 +132,10 @@ class FortyGuardClient:
         )
 
     def generate_mock_thermal_grid(
-        self, bbox: Optional[List[float]] = None, resolution: str = "20m"
+        self,
+        bbox: Optional[List[float]] = None,
+        resolution: str = "20m",
+        city: Optional[str] = None,
     ) -> ThermalGridResponse:
         """Generate realistic 20m synthetic ground temperatures between 32.0°C and 48.0°C."""
         if not bbox or len(bbox) != 4:
@@ -155,7 +158,7 @@ class FortyGuardClient:
         center_lon = (min_lon + max_lon) / 2.0
 
         cells: List[ThermalCell] = []
-        random.seed(42)
+        rng = random.Random(42)
 
         for i in range(grid_steps):
             for j in range(grid_steps):
@@ -168,11 +171,11 @@ class FortyGuardClient:
                 )
                 urban_heat_bias = max(0.0, 1.0 - dist_factor) * 8.0
 
-                base_temp = 34.0 + urban_heat_bias + random.uniform(-2.0, 6.0)
+                base_temp = 34.0 + urban_heat_bias + rng.uniform(-2.0, 6.0)
                 clamped_temp = round(max(32.0, min(48.0, base_temp)), 2)
 
                 persistence = round(
-                    max(0.5, (clamped_temp - 32.0) / 2.5 + random.uniform(-0.5, 1.0)), 1
+                    max(0.5, (clamped_temp - 32.0) / 2.5 + rng.uniform(-0.5, 1.0)), 1
                 )
                 exceedance_flag = clamped_temp >= 40.0
 
@@ -187,23 +190,31 @@ class FortyGuardClient:
                 )
 
         return ThermalGridResponse(
-            location=settings.DEFAULT_CITY,
+            location=city or settings.DEFAULT_CITY,
             resolution=resolution,
             total_cells=len(cells),
             cells=cells,
         )
 
-    async def get_heat_intelligence(
-        self, bbox: Optional[List[float]] = None, resolution: str = "20m"
-    ) -> ThermalGridResponse:
-        """Fetch heat intelligence from FortyGuard API with fast automatic mock fallback."""
+    async def get_heat_intelligence_with_source(
+        self,
+        bbox: Optional[List[float]] = None,
+        resolution: str = "20m",
+        city: Optional[str] = None,
+    ) -> Tuple[ThermalGridResponse, str]:
+        """Fetch heat intelligence and return (response, data_source) where source is LIVE, SIM, or FALLBACK."""
         if not bbox or len(bbox) != 4:
             bbox = settings.DEFAULT_BBOX
 
         try:
             if not self.api_key or "mock" in self.api_key.lower():
                 logger.info("Using synthetic FortyGuard microclimate engine.")
-                return self.generate_mock_thermal_grid(bbox, resolution=resolution)
+                return (
+                    self.generate_mock_thermal_grid(
+                        bbox, resolution=resolution, city=city
+                    ),
+                    "SIM",
+                )
 
             # Live API invocation flow
             payload = {"bbox": bbox, "resolution": resolution}
@@ -211,11 +222,40 @@ class FortyGuardClient:
             data = await self.poll_task_status(task_id)
 
             if "cells" in data:
-                return ThermalGridResponse(**data)
-            else:
-                logger.warning("Unexpected FortyGuard data format, falling back to synthetic grid")
-                return self.generate_mock_thermal_grid(bbox, resolution=resolution)
+                if city and not data.get("location"):
+                    data = {**data, "location": city}
+                return ThermalGridResponse(**data), "LIVE"
+
+            logger.warning(
+                "Unexpected FortyGuard data format, falling back to synthetic grid"
+            )
+            return (
+                self.generate_mock_thermal_grid(
+                    bbox, resolution=resolution, city=city
+                ),
+                "FALLBACK",
+            )
 
         except Exception as err:
-            logger.info("FortyGuard API handled (%s). Generating high-resolution microclimate model.", err)
-            return self.generate_mock_thermal_grid(bbox, resolution=resolution)
+            logger.info(
+                "FortyGuard API handled (%s). Generating high-resolution microclimate model.",
+                err,
+            )
+            return (
+                self.generate_mock_thermal_grid(
+                    bbox, resolution=resolution, city=city
+                ),
+                "FALLBACK",
+            )
+
+    async def get_heat_intelligence(
+        self,
+        bbox: Optional[List[float]] = None,
+        resolution: str = "20m",
+        city: Optional[str] = None,
+    ) -> ThermalGridResponse:
+        """Fetch heat intelligence from FortyGuard API with fast automatic mock fallback."""
+        response, _ = await self.get_heat_intelligence_with_source(
+            bbox=bbox, resolution=resolution, city=city
+        )
+        return response

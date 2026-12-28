@@ -1,21 +1,30 @@
-"""Autonomous Fleet Dispatch AI Agent with LangChain Groq bindings and zero-downtime heuristic fallback."""
+"""Autonomous Fleet Dispatch AI Agent using LangGraph ReAct (create_react_agent + InMemorySaver) with Groq LLM."""
 
+import inspect
 import logging
 import os
 import re
 from typing import Any, Dict, List, Optional
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 try:
     from langchain_groq import ChatGroq
 except ImportError:
     ChatGroq = None
 
+try:
+    from langgraph.checkpoint.memory import InMemorySaver
+    from langgraph.prebuilt import create_react_agent
+except ImportError:
+    InMemorySaver = None
+    create_react_agent = None
+
 from app.agents.agent_tools import (
     analyze_route_thermal_risk,
     check_driver_heat_strain,
     evaluate_depot_charging_safety,
+    fetch_nearby_charging_stations,
     fleet_tools,
 )
 from app.config import settings
@@ -33,39 +42,142 @@ SYSTEM_PROMPT = """You are the ThermoFleet EV Autonomous Fleet Dispatch Agent po
 Your mission is to maximize EV fleet battery life, optimize HVAC energy efficiency, ensure driver occupational safety in extreme heat microclimates, and prevent depot charger thermal throttling.
 
 You have access to three real-time microclimate tools:
-1. analyze_route_thermal_risk: Compares standard fastest vs cool routes.
-2. evaluate_depot_charging_safety: Assesses DC fast charging heat risks and recommends 150kW vs 50kW throttling.
+1. analyze_route_thermal_risk: Compares standard fastest vs cool routes using live/simulated microclimate data.
+2. evaluate_depot_charging_safety: Assesses DC fast charging heat risks with nearby Open Charge Map station data and recommends 150kW vs 50kW throttling.
 3. check_driver_heat_strain: Computes occupational heat strain and mandates hydration/rest stops.
 
-Always call appropriate tools and provide an actionable, concise dispatch recommendation with clear operational directives.
+Always invoke appropriate tools before answering and provide an actionable, concise dispatch recommendation grounded strictly in the tool outputs.
 """
 
 
+def _extract_recommendation_from_logs(
+    tool_logs: List[ToolExecutionLog],
+    fallback_summary: str,
+) -> DispatchRecommendation:
+    """Build a structured DispatchRecommendation from actual tool execution outputs."""
+    recommended_route = "Cool Route"
+    energy_saved = 0.0
+    driver_status = "Review driver heat exposure before dispatch."
+    depot_status = "Verify charging station thermal status prior to plug-in."
+
+    for log in tool_logs:
+        out = log.tool_output
+        if log.tool_name == "analyze_route_thermal_risk":
+            saved_match = re.search(r"Energy Saved=([\d\.]+)\s*kWh", out)
+            if saved_match:
+                try:
+                    energy_saved = float(saved_match.group(1))
+                except ValueError:
+                    pass
+            if "Fastest Route is thermally acceptable" in out:
+                recommended_route = "Fastest Route"
+            elif "Cool Route" in out:
+                recommended_route = "Cool Route"
+        elif log.tool_name == "evaluate_depot_charging_safety":
+            depot_status = out
+        elif log.tool_name == "check_driver_heat_strain":
+            driver_status = out
+
+    return DispatchRecommendation(
+        recommended_route_type=recommended_route,
+        energy_savings_kwh=energy_saved,
+        driver_safety_status=driver_status,
+        charging_depot_status=depot_status,
+        operational_summary=fallback_summary,
+    )
+
+
+def _extract_turn_tool_logs(messages: List[BaseMessage]) -> List[ToolExecutionLog]:
+    """Extract tool execution logs only from the most recent user turn."""
+    last_human_idx = -1
+    for i, msg in enumerate(messages):
+        if isinstance(msg, HumanMessage):
+            last_human_idx = i
+
+    turn_messages = messages[last_human_idx + 1 :] if last_human_idx >= 0 else messages
+    pending_calls: Dict[str, Dict[str, Any]] = {}
+    logs: List[ToolExecutionLog] = []
+
+    for msg in turn_messages:
+        if isinstance(msg, AIMessage) and getattr(msg, "tool_calls", None):
+            for tc in msg.tool_calls:
+                call_id = tc.get("id")
+                if call_id:
+                    pending_calls[call_id] = {
+                        "name": tc.get("name", "unknown_tool"),
+                        "args": tc.get("args", {}),
+                    }
+        elif isinstance(msg, ToolMessage):
+            call_id = getattr(msg, "tool_call_id", None)
+            meta = pending_calls.get(call_id, {}) if call_id else {}
+            tool_name = meta.get("name") or getattr(msg, "name", None) or "unknown_tool"
+            tool_input = meta.get("args", {})
+            logs.append(
+                ToolExecutionLog(
+                    tool_name=tool_name,
+                    tool_input=tool_input if isinstance(tool_input, dict) else {},
+                    tool_output=str(msg.content),
+                )
+            )
+
+    return logs
+
+
 class FleetAgent:
-    """Enterprise AI Agent for microclimate fleet dispatch and electrothermal optimization using Groq."""
+    """Enterprise AI Agent for microclimate fleet dispatch using LangGraph ReAct + Groq."""
 
     def __init__(
         self,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
     ) -> None:
-        """Initialize Groq LLM runtime and bind dispatch tools."""
-        self.api_key = api_key or settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY")
+        """Initialize Groq LLM runtime and LangGraph ReAct agent with InMemorySaver."""
+        self.api_key = api_key if api_key is not None else (settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY"))
         self.model_name = model or settings.GROQ_MODEL
         self.tools = fleet_tools
-        self.tools_by_name = {t.name: t for t in self.tools}
-
         self.llm = None
-        if self.api_key and not self.api_key.startswith("mock") and len(self.api_key) > 10 and ChatGroq:
+        self.checkpointer = None
+        self.agent = None
+
+        has_real_key = (
+            bool(self.api_key)
+            and not str(self.api_key).startswith("mock")
+            and len(str(self.api_key)) > 10
+        )
+        if has_real_key and ChatGroq and create_react_agent and InMemorySaver:
             try:
                 self.llm = ChatGroq(
                     api_key=self.api_key,
                     model=self.model_name,
                     temperature=0.1,
-                ).bind_tools(self.tools)
-                logger.info("FleetAgent initialized with Groq model: %s", self.model_name)
+                )
+                self.checkpointer = InMemorySaver()
+                sig = inspect.signature(create_react_agent)
+                kwargs: Dict[str, Any] = {
+                    "model": self.llm,
+                    "tools": self.tools,
+                    "checkpointer": self.checkpointer,
+                }
+                if "prompt" in sig.parameters:
+                    kwargs["prompt"] = SYSTEM_PROMPT
+                elif "state_modifier" in sig.parameters:
+                    kwargs["state_modifier"] = SYSTEM_PROMPT
+
+                self.agent = create_react_agent(**kwargs)
+                logger.info(
+                    "FleetAgent initialized with LangGraph ReAct + Groq model: %s",
+                    self.model_name,
+                )
             except Exception as exc:
-                logger.warning("Failed to initialize ChatGroq: %s. Using heuristic fallback.", exc)
+                logger.warning(
+                    "Failed to initialize LangGraph ReAct agent: %s. Heuristic fallback armed.",
+                    exc,
+                )
+
+    @property
+    def data_source(self) -> str:
+        """Report whether the LLM ReAct agent is live or running in heuristic fallback mode."""
+        return "LIVE" if self.agent is not None else "FALLBACK"
 
     def _heuristic_dispatch(
         self,
@@ -73,10 +185,9 @@ class FleetAgent:
         origin: Optional[Coordinate] = None,
         destination: Optional[Coordinate] = None,
     ) -> AgentChatResponse:
-        """Deterministic reasoning engine executing tools directly when LLM is offline or unkeyed."""
+        """Deterministic reasoning engine executing tools directly when LLM is unavailable or raises."""
         tool_logs: List[ToolExecutionLog] = []
 
-        # 1. Coordinate resolution
         o_lat = origin.latitude if origin else 33.4484
         o_lng = origin.longitude if origin else -112.0740
         d_lat = destination.latitude if destination else 33.4584
@@ -98,15 +209,18 @@ class FleetAgent:
             )
         )
 
-        # Tool 2: Charging Depot Safety Evaluation
-        depot_name = "Phoenix Sky Harbor Central Depot"
-        # Extract temperature from query if mentioned, otherwise use realistic high heat
-        temp_match = re.search(r"(\d+(\.\d+)?)\s*°?C", query, re.IGNORECASE)
+        # Resolve depot name from nearby charging stations instead of hardcoding
+        stations, _ = fetch_nearby_charging_stations(latitude=o_lat, longitude=o_lng, max_results=1)
+        depot_name = stations[0]["title"] if stations else "Nearest Fleet Depot"
+
+        temp_match = re.search(r"\b(\d+(?:\.\d+)?)\s*°?C\b", query, re.IGNORECASE)
         ambient_temp = float(temp_match.group(1)) if temp_match else 42.5
 
         depot_tool_input = {
             "depot_name": depot_name,
             "ambient_ground_temp_c": ambient_temp,
+            "latitude": o_lat,
+            "longitude": o_lng,
         }
         depot_output = evaluate_depot_charging_safety.invoke(depot_tool_input)
         tool_logs.append(
@@ -117,8 +231,8 @@ class FleetAgent:
             )
         )
 
-        # Tool 3: Driver Heat Strain Assessment
-        hours_match = re.search(r"(\d+(\.\d+)?)\s*(hour|hr|h)", query, re.IGNORECASE)
+        # Tool 3: Driver Heat Strain Assessment (strict word boundaries)
+        hours_match = re.search(r"\b(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b", query, re.IGNORECASE)
         shift_hours = float(hours_match.group(1)) if hours_match else 4.5
 
         driver_tool_input = {
@@ -134,52 +248,78 @@ class FleetAgent:
             )
         )
 
-        # Extract energy savings from route tool output
-        energy_saved = 0.105
-        saved_match = re.search(r"Energy Saved=([\d\.]+)\s*kWh", route_output)
-        if saved_match:
-            try:
-                energy_saved = float(saved_match.group(1))
-            except ValueError:
-                pass
-
-        # Synthesize Dispatch Recommendation
-        recommended_route = "Cool Route"
-        driver_status = "Mandatory 20-min air-conditioned rest break required under OSHA heat strain guidelines."
-        depot_status = f"Throttle charging to 50 kW derated profile at {depot_name} due to {ambient_temp}°C ground heat."
-        operational_summary = (
-            f"Dispatch directed via Cool Route to avoid peak asphalt corridors. "
-            f"Saves ~{energy_saved} kWh HVAC draw and curtails battery thermal degradation. "
-            f"Charging throttled to 50 kW at depot to avoid thermal runaway. Driver cool-down break mandated."
-        )
-
-        recommendation = DispatchRecommendation(
-            recommended_route_type=recommended_route,
-            energy_savings_kwh=energy_saved,
-            driver_safety_status=driver_status,
-            charging_depot_status=depot_status,
-            operational_summary=operational_summary,
+        recommendation = _extract_recommendation_from_logs(
+            tool_logs=tool_logs,
+            fallback_summary=(
+                f"Heuristic dispatch fallback executed at {ambient_temp:.1f}°C "
+                f"(shift {shift_hours:.1f}h). See tool assessments for route, charging, and OSHA guidance."
+            ),
         )
 
         response_text = (
-            f"### 🌡️ ThermoFleet Autonomous Dispatch Directive (Groq AI Engine)\n\n"
+            f"### ThermoFleet Autonomous Dispatch Directive (Heuristic Fallback)\n\n"
             f"**Query**: \"{query}\"\n\n"
             f"#### 1. Electrothermal Route Strategy\n"
-            f"- **Recommendation**: **{recommended_route}**\n"
-            f"- **HVAC Auxiliary Savings**: `{energy_saved} kWh`\n"
-            f"- **Telemetry Summary**: Bypasses severe thermal corridors (>40°C) with negligible time delta.\n\n"
+            f"- **Recommendation**: **{recommendation.recommended_route_type}**\n"
+            f"- **Net Energy Saved**: `{recommendation.energy_savings_kwh} kWh`\n\n"
             f"#### 2. Depot Charging Thermal Safety\n"
             f"- **Depot**: `{depot_name}`\n"
-            f"- **Ground Heat**: `{ambient_temp}°C`\n"
             f"- **Directive**: {depot_output}\n\n"
             f"#### 3. Driver Occupational Heat Protection\n"
-            f"- **Shift Duration**: `{shift_hours}h`\n"
-            f"- **Assessment**: {driver_output}\n\n"
-            f"**Operational Summary**: {operational_summary}"
+            f"- **Assessment**: {driver_output}"
         )
 
         return AgentChatResponse(
             response_text=response_text,
+            recommendation=recommendation,
+            tool_logs=tool_logs,
+        )
+
+    def _invoke_react_agent(
+        self,
+        query: str,
+        origin: Optional[Coordinate] = None,
+        destination: Optional[Coordinate] = None,
+        conversation_id: Optional[str] = None,
+    ) -> AgentChatResponse:
+        """Invoke the LangGraph ReAct agent with thread-scoped multi-turn memory."""
+        thread_id = conversation_id or "default-dispatch"
+        coord_context = ""
+        if origin or destination:
+            o_lat = origin.latitude if origin else 33.4484
+            o_lng = origin.longitude if origin else -112.0740
+            d_lat = destination.latitude if destination else 33.4584
+            d_lng = destination.longitude if destination else -112.0640
+            coord_context = (
+                f"\n[Coordinates — Origin: ({o_lat}, {o_lng}), "
+                f"Destination: ({d_lat}, {d_lng})]"
+            )
+
+        user_message = HumanMessage(content=f"{query}{coord_context}")
+        result = self.agent.invoke(
+            {"messages": [user_message]},
+            config={"configurable": {"thread_id": thread_id}},
+        )
+        messages: List[BaseMessage] = result.get("messages", [])
+        tool_logs = _extract_turn_tool_logs(messages)
+
+        response_text = ""
+        for msg in reversed(messages):
+            if isinstance(msg, AIMessage) and msg.content:
+                response_text = (
+                    msg.content
+                    if isinstance(msg.content, str)
+                    else str(msg.content)
+                )
+                break
+
+        recommendation = _extract_recommendation_from_logs(
+            tool_logs=tool_logs,
+            fallback_summary=response_text[:400] if response_text else "Dispatch analysis completed.",
+        )
+
+        return AgentChatResponse(
+            response_text=response_text or "Dispatch analysis completed.",
             recommendation=recommendation,
             tool_logs=tool_logs,
         )
@@ -189,52 +329,24 @@ class FleetAgent:
         query: str,
         origin: Optional[Coordinate] = None,
         destination: Optional[Coordinate] = None,
+        conversation_id: Optional[str] = None,
     ) -> AgentChatResponse:
-        """Execute autonomous fleet dispatch reasoning workflow using Groq LLM."""
-        if not self.llm:
+        """Execute autonomous fleet dispatch via LangGraph ReAct agent, falling back only on error/unconfigured."""
+        if self.agent is None:
             return self._heuristic_dispatch(query, origin, destination)
 
         try:
-            prompt_content = (
-                f"Dispatch Query: {query}\n"
-                f"Origin: {origin.latitude if origin else 33.4484}, {origin.longitude if origin else -112.0740}\n"
-                f"Destination: {destination.latitude if destination else 33.4584}, {destination.longitude if destination else -112.0640}\n"
+            return self._invoke_react_agent(
+                query=query,
+                origin=origin,
+                destination=destination,
+                conversation_id=conversation_id,
             )
-
-            messages = [
-                SystemMessage(content=SYSTEM_PROMPT),
-                HumanMessage(content=prompt_content),
-            ]
-
-            ai_message = self.llm.invoke(messages)
-            tool_logs: List[ToolExecutionLog] = []
-
-            # Handle tool calls returned by Groq LLM
-            if hasattr(ai_message, "tool_calls") and ai_message.tool_calls:
-                for tc in ai_message.tool_calls:
-                    tname = tc.get("name")
-                    targs = tc.get("args", {})
-                    if tname in self.tools_by_name:
-                        tool_fn = self.tools_by_name[tname]
-                        tool_out = str(tool_fn.invoke(targs))
-                        tool_logs.append(
-                            ToolExecutionLog(
-                                tool_name=tname,
-                                tool_input=targs,
-                                tool_output=tool_out,
-                            )
-                        )
-
-            # Synthesize final response
-            final_res = self._heuristic_dispatch(query, origin, destination)
-            if tool_logs:
-                final_res.tool_logs = tool_logs
-            if ai_message.content and isinstance(ai_message.content, str) and len(ai_message.content.strip()) > 20:
-                final_res.response_text = ai_message.content
-            return final_res
-
         except Exception as exc:
-            logger.warning("Groq LLM dispatch execution error (%s). Falling back to heuristic engine.", exc)
+            logger.warning(
+                "LangGraph ReAct dispatch error (%s). Falling back to heuristic engine.",
+                exc,
+            )
             return self._heuristic_dispatch(query, origin, destination)
 
     def chat(
@@ -244,8 +356,13 @@ class FleetAgent:
         destination: Optional[Coordinate] = None,
         conversation_id: Optional[str] = None,
     ) -> AgentChatResponse:
-        """Interactive conversational interface for dispatchers and fleet drivers."""
-        return self.run_dispatch(query=query, origin=origin, destination=destination)
+        """Interactive conversational interface with thread_id multi-turn memory."""
+        return self.run_dispatch(
+            query=query,
+            origin=origin,
+            destination=destination,
+            conversation_id=conversation_id,
+        )
 
 
 fleet_agent = FleetAgent()

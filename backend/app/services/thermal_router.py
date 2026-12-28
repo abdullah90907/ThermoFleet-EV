@@ -2,7 +2,7 @@
 
 import logging
 import math
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import networkx as nx
 import osmnx as ox
@@ -14,6 +14,19 @@ from app.schemas.route_schema import (
 )
 
 logger = logging.getLogger(__name__)
+
+EdgeTelemetryMap = Dict[Tuple[Any, Any, Any], Dict[str, Any]]
+
+
+def apply_diurnal_scaling(base_temp_c: float, hour: Optional[int]) -> float:
+    """Scale ground temperature dynamically by hour of day (0-23) relative to 13:00 baseline."""
+    if hour is None:
+        return base_temp_c
+    h = max(0, min(23, int(hour)))
+    solar_curve = math.cos(math.radians((h - 14) * 15))
+    baseline_curve = math.cos(math.radians((13 - 14) * 15))
+    adjusted = base_temp_c + 6.5 * (solar_curve - baseline_curve)
+    return round(max(15.0, min(55.0, adjusted)), 2)
 
 
 class ThermalRouter:
@@ -28,7 +41,7 @@ class ThermalRouter:
         """
         self.alpha = alpha
         self.beta = beta
-        self.auxiliary_cooling_power_kw = 3.5  # 3.5 kW AC thermal management draw
+        self.auxiliary_cooling_power_kw = 3.5  # Nominal 3.5 kW AC draw for a 75 kWh pack
 
     def _find_nearest_node(
         self, graph: nx.MultiDiGraph, coord: Coordinate
@@ -63,38 +76,64 @@ class ThermalRouter:
 
         return best_node
 
-    def _apply_thermal_weights(
-        self, graph: nx.MultiDiGraph, threshold_c: float
-    ) -> nx.MultiDiGraph:
-        """Calculate dynamic electrothermal cost for every edge in the graph.
+    def _edge_temperature(
+        self,
+        u: Any,
+        v: Any,
+        k: Any,
+        edge_data: Dict[str, Any],
+        edge_telemetry: Optional[EdgeTelemetryMap],
+        hour: Optional[int],
+    ) -> float:
+        """Resolve effective edge temperature from per-request telemetry map or edge attributes."""
+        if edge_telemetry is not None and (u, v, k) in edge_telemetry:
+            base_temp = float(edge_telemetry[(u, v, k)].get("temperature_c", 35.0))
+        else:
+            base_temp = float(edge_data.get("temperature_c", 35.0))
+        return apply_diurnal_scaling(base_temp, hour)
+
+    def _compute_thermal_cost(
+        self, travel_time: float, temp_c: float, threshold_c: float
+    ) -> float:
+        """Calculate dynamic electrothermal cost for a single edge without mutating the graph.
 
         W_edge = travel_time * (1 + alpha * max(0, ground_temp - threshold)^beta)
         """
-        for _, _, _, data in graph.edges(keys=True, data=True):
-            travel_time = data.get("travel_time", 1.0)
-            temp = data.get("temperature_c", 35.0)
+        heat_excess = max(0.0, temp_c - threshold_c)
+        thermal_penalty = 1.0 + self.alpha * (heat_excess ** self.beta)
+        return max(0.01, travel_time * thermal_penalty)
 
-            heat_excess = max(0.0, temp - threshold_c)
-            thermal_penalty = 1.0 + self.alpha * (heat_excess ** self.beta)
-            thermal_cost = travel_time * thermal_penalty
-
-            data["thermal_cost"] = max(0.01, thermal_cost)
-
-        return graph
+    def _estimate_traction_kwh(
+        self, distance_meters: float, total_time_seconds: float, vehicle_battery_kwh: float
+    ) -> float:
+        """Estimate drivetrain traction energy from distance, average speed, and battery-pack mass proxy."""
+        if distance_meters <= 0.0:
+            return 0.0
+        distance_km = distance_meters / 1000.0
+        avg_speed_kph = (distance_km / max(total_time_seconds / 3600.0, 1e-6))
+        # Base consumption scales modestly with battery capacity (heavier pack -> higher rolling load)
+        base_kwh_per_km = 0.16 + 0.0012 * max(10.0, vehicle_battery_kwh)
+        # Aerodynamic drag penalty above 50 km/h
+        aero_factor = 1.0 + 0.003 * max(0.0, avg_speed_kph - 50.0)
+        return round(distance_km * base_kwh_per_km * aero_factor, 4)
 
     def _summarize_path(
         self,
         graph: nx.MultiDiGraph,
         node_path: List[Any],
         max_ambient_threshold_c: float,
-    ) -> RoutePathSummary:
-        """Compute spatial geometry, thermal exposure, and auxiliary energy consumption for a path."""
+        vehicle_battery_kwh: float = 75.0,
+        edge_telemetry: Optional[EdgeTelemetryMap] = None,
+        hour: Optional[int] = None,
+    ) -> Tuple[RoutePathSummary, float]:
+        """Compute geometry, thermal exposure, HVAC cooling kWh, and traction kWh for a path."""
         path_coords: List[Coordinate] = []
         total_distance = 0.0
         total_time = 0.0
         temperatures: List[float] = []
-        time_in_heat_seconds = 0.0
+        cooling_kwh_total = 0.0
         thermal_exposure_score = 0.0
+        pack_scale = max(0.4, vehicle_battery_kwh / 75.0)
 
         for node_id in node_path:
             node_data = graph.nodes[node_id]
@@ -110,27 +149,34 @@ class ThermalRouter:
             u = node_path[i]
             v = node_path[i + 1]
 
-            # In MultiDiGraph, pick the best edge between u and v
             edge_dict = graph.get_edge_data(u, v, default={})
             if not edge_dict:
                 continue
 
-            # Select edge with lowest travel time
-            best_edge = min(
-                edge_dict.values(), key=lambda e: e.get("travel_time", float("inf"))
+            best_key, best_edge = min(
+                edge_dict.items(),
+                key=lambda item: item[1].get("travel_time", float("inf")),
             )
 
             length = float(best_edge.get("length", 0.0))
             travel_time = float(best_edge.get("travel_time", 0.0))
-            temp = float(best_edge.get("temperature_c", 35.0))
+            temp = self._edge_temperature(
+                u, v, best_key, best_edge, edge_telemetry, hour
+            )
 
             total_distance += length
             total_time += travel_time
             temperatures.append(temp)
 
             if temp > max_ambient_threshold_c:
-                time_in_heat_seconds += travel_time
-                thermal_exposure_score += travel_time * (temp - max_ambient_threshold_c)
+                excess = temp - max_ambient_threshold_c
+                thermal_exposure_score += travel_time * excess
+                # Active thermal management power scales with excess heat and battery pack size
+                cooling_kw = min(
+                    6.0 * pack_scale,
+                    (1.5 + 0.35 * excess) * pack_scale,
+                )
+                cooling_kwh_total += (travel_time / 3600.0) * cooling_kw
 
         avg_temp = (
             round(sum(temperatures) / len(temperatures), 2)
@@ -139,14 +185,13 @@ class ThermalRouter:
         )
         max_temp = round(max(temperatures), 2) if temperatures else max_ambient_threshold_c
 
-        # Auxiliary cooling energy: cooling_kwh = (time_in_heat_hours) * 3.5 kW
-        time_in_heat_hours = time_in_heat_seconds / 3600.0
-        battery_cooling_kwh = round(
-            time_in_heat_hours * self.auxiliary_cooling_power_kw, 3
+        battery_cooling_kwh = round(cooling_kwh_total, 4)
+        traction_kwh = self._estimate_traction_kwh(
+            total_distance, total_time, vehicle_battery_kwh
         )
+        total_energy_kwh = round(traction_kwh + battery_cooling_kwh, 4)
         exposure_score = round(thermal_exposure_score / 60.0, 2)  # Kelvin-minutes above threshold
 
-        # GeoJSON LineString construction
         geojson_feature: Dict[str, Any] = {
             "type": "Feature",
             "geometry": {
@@ -160,21 +205,25 @@ class ThermalRouter:
                 "total_time_seconds": round(total_time, 1),
                 "average_temperature_c": avg_temp,
                 "max_temperature_c": max_temp,
-                "battery_cooling_energy_kwh": battery_cooling_kwh,
+                "battery_cooling_energy_kwh": round(battery_cooling_kwh, 3),
+                "traction_energy_kwh": round(traction_kwh, 3),
+                "total_energy_kwh": round(total_energy_kwh, 3),
                 "thermal_exposure_score": exposure_score,
+                "hour": hour,
             },
         }
 
-        return RoutePathSummary(
+        summary = RoutePathSummary(
             total_distance_meters=round(total_distance, 1),
             total_time_seconds=round(total_time, 1),
             average_temperature_c=avg_temp,
             max_temperature_c=max_temp,
-            battery_cooling_energy_kwh=battery_cooling_kwh,
+            battery_cooling_energy_kwh=round(battery_cooling_kwh, 3),
             thermal_exposure_score=exposure_score,
             path_coordinates=path_coords,
             geojson=geojson_feature,
         )
+        return summary, total_energy_kwh
 
     def calculate_routes(
         self,
@@ -183,64 +232,74 @@ class ThermalRouter:
         graph: nx.MultiDiGraph,
         vehicle_battery_kwh: float = 75.0,
         max_ambient_threshold_c: float = 35.0,
+        edge_telemetry: Optional[EdgeTelemetryMap] = None,
+        hour: Optional[int] = None,
     ) -> RouteComparisonResponse:
         """Calculate and compare fastest standard route vs thermal-optimized cool route.
 
-        Args:
-            origin: Starting coordinate
-            destination: Target coordinate
-            graph: Road network graph enriched with temperatures
-            vehicle_battery_kwh: EV battery size in kWh
-            max_ambient_threshold_c: Threshold above which heat penalties apply
-
-        Returns:
-            RouteComparisonResponse with detailed analytics and recommendations
+        Uses per-request weight callables so the cached MultiDiGraph is never mutated.
         """
-        # Apply thermal penalties to graph
-        self._apply_thermal_weights(graph, max_ambient_threshold_c)
-
-        # Locate nearest network nodes
         origin_node = self._find_nearest_node(graph, origin)
         dest_node = self._find_nearest_node(graph, destination)
 
-        # 1. Compute fastest route (weight="travel_time")
+        def fastest_weight(_u: Any, _v: Any, d: Dict[Any, Dict[str, Any]]) -> float:
+            return min(
+                (max(0.01, float(attr.get("travel_time", 1.0))) for attr in d.values()),
+                default=0.01,
+            )
+
+        def thermal_weight(u: Any, v: Any, d: Dict[Any, Dict[str, Any]]) -> float:
+            return min(
+                (
+                    self._compute_thermal_cost(
+                        travel_time=float(attr.get("travel_time", 1.0)),
+                        temp_c=self._edge_temperature(
+                            u, v, k, attr, edge_telemetry, hour
+                        ),
+                        threshold_c=max_ambient_threshold_c,
+                    )
+                    for k, attr in d.items()
+                ),
+                default=0.01,
+            )
+
+        # 1. Compute fastest route
         try:
             fastest_path_nodes = nx.shortest_path(
-                graph, source=origin_node, target=dest_node, weight="travel_time"
+                graph, source=origin_node, target=dest_node, weight=fastest_weight
             )
         except nx.NetworkXNoPath:
-            # Fallback if disconnected: direct connection
             fastest_path_nodes = [origin_node, dest_node]
 
-        # 2. Compute cool route (weight="thermal_cost")
+        # 2. Compute cool route using per-request electrothermal cost callable
         try:
             cool_path_nodes = nx.shortest_path(
-                graph, source=origin_node, target=dest_node, weight="thermal_cost"
+                graph, source=origin_node, target=dest_node, weight=thermal_weight
             )
         except nx.NetworkXNoPath:
             cool_path_nodes = fastest_path_nodes
 
-        fastest_summary = self._summarize_path(
-            graph, fastest_path_nodes, max_ambient_threshold_c
+        fastest_summary, fastest_total_kwh = self._summarize_path(
+            graph,
+            fastest_path_nodes,
+            max_ambient_threshold_c,
+            vehicle_battery_kwh=vehicle_battery_kwh,
+            edge_telemetry=edge_telemetry,
+            hour=hour,
         )
-        cool_summary = self._summarize_path(
-            graph, cool_path_nodes, max_ambient_threshold_c
+        cool_summary, cool_total_kwh = self._summarize_path(
+            graph,
+            cool_path_nodes,
+            max_ambient_threshold_c,
+            vehicle_battery_kwh=vehicle_battery_kwh,
+            edge_telemetry=edge_telemetry,
+            hour=hour,
         )
 
-        # Energy saved: combine direct HVAC savings with thermal exposure benefit
-        # Direct HVAC delta (can be negative if cool route is longer)
-        hvac_delta = fastest_summary.battery_cooling_energy_kwh - cool_summary.battery_cooling_energy_kwh
-        # Thermal exposure benefit: reduced heat soak saves long-term battery energy
-        exposure_delta = fastest_summary.thermal_exposure_score - cool_summary.thermal_exposure_score
-        # Convert Kelvin-minutes above threshold into equivalent kWh saved
-        # Factor: each Kelvin-minute corresponds to ~0.025 kWh degradation energy
-        exposure_energy_benefit = max(0.0, exposure_delta * 0.025)
-        energy_saved = round(max(0.0, hvac_delta + exposure_energy_benefit), 3)
-        # Ensure a meaningful floor when degradation reduction is significant
-        if energy_saved < 0.05 and exposure_delta > 0.5:
-            energy_saved = round(exposure_energy_benefit + 0.15, 3)
+        # True net energy savings (traction + active HVAC cooling) with no artificial floor
+        net_energy_saved = round(max(0.0, fastest_total_kwh - cool_total_kwh), 3)
 
-        # Degradation reduction estimate based on thermal exposure score delta
+        # Degradation reduction estimate based strictly on thermal exposure score delta
         if fastest_summary.thermal_exposure_score > 0:
             exposure_reduction = (
                 fastest_summary.thermal_exposure_score
@@ -264,23 +323,22 @@ class ThermalRouter:
             cool_summary.total_time_seconds - fastest_summary.total_time_seconds, 1
         )
 
-        # Formulate operational recommendation
-        if energy_saved > 0.05 or degradation_reduction_percent > 15.0:
+        if net_energy_saved > 0.01 or degradation_reduction_percent > 15.0:
             recommendation = (
-                f"RECOMMENDED: Take the Cool Route. Saves {energy_saved} kWh in auxiliary HVAC "
-                f"draw and reduces battery thermal stress by {degradation_reduction_percent}% "
-                f"with a delta of {abs(time_diff):.0f}s."
+                f"RECOMMENDED: Take the Cool Route. Net energy saved: {net_energy_saved} kWh "
+                f"(traction + HVAC on {vehicle_battery_kwh:.0f} kWh pack), reducing battery thermal "
+                f"stress by {degradation_reduction_percent}% with a time delta of {time_diff:+.0f}s."
             )
         else:
             recommendation = (
                 f"Fastest Route is thermally acceptable (average {fastest_summary.average_temperature_c}°C). "
-                f"No significant thermal degradation advantage on alternate paths."
+                f"Net energy delta on alternate paths is {net_energy_saved} kWh."
             )
 
         return RouteComparisonResponse(
             fastest_route=fastest_summary,
             cool_route=cool_summary,
-            energy_saved_kwh=energy_saved,
+            energy_saved_kwh=net_energy_saved,
             degradation_reduction_percent=degradation_reduction_percent,
             time_difference_seconds=time_diff,
             recommendation=recommendation,
