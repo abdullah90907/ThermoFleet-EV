@@ -69,28 +69,49 @@ interface TooltipState {
   accent: string;
 }
 
-const CARTO_DARK_RASTER_STYLE: StyleSpecification = {
+const FREE_DARK_RASTER_STYLE: StyleSpecification = {
   version: 8,
   sources: {
-    "carto-dark-all": {
+    "esri-dark-base": {
       type: "raster",
       tiles: [
-        "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-        "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
-        "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png",
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
       ],
       tileSize: 256,
-      maxzoom: 19,
-      attribution: "© OpenStreetMap © CARTO",
+      maxzoom: 16,
+      attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
+    },
+    "esri-dark-labels": {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      maxzoom: 16,
     },
   },
   layers: [
     {
-      id: "carto-dark-all-layer",
+      id: "esri-dark-base-layer",
       type: "raster",
-      source: "carto-dark-all",
+      source: "esri-dark-base",
       minzoom: 0,
-      maxzoom: 19,
+      maxzoom: 22,
+      paint: {
+        "raster-contrast": 0.25,
+        "raster-brightness-min": 0.05,
+        "raster-brightness-max": 0.82,
+      },
+    },
+    {
+      id: "esri-dark-labels-layer",
+      type: "raster",
+      source: "esri-dark-labels",
+      minzoom: 0,
+      maxzoom: 22,
+      paint: {
+        "raster-opacity": 0.78,
+      },
     },
   ],
 };
@@ -406,7 +427,7 @@ export default function MapCanvas({
           pickable: true,
           filled: true,
           extruded: true,
-          opacity: 0.4,
+          opacity: 0.42,
           coverage: 0.88,
           elevationScale: 3,
           getHexagon: (d) => d.hex,
@@ -670,10 +691,10 @@ export default function MapCanvas({
 
     const map = new MaplibreMap({
       container: containerRef.current,
-      style: CARTO_DARK_RASTER_STYLE,
+      style: FREE_DARK_RASTER_STYLE,
       center: [-112.065, 33.458],
-      zoom: 12.2,
-      pitch: 50,
+      zoom: 12.6,
+      pitch: 45,
       bearing: -17,
       canvasContextAttributes: { antialias: true },
     });

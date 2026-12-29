@@ -62,7 +62,7 @@ def apply_diurnal_scaling(base_temp_c: float, hour: Optional[int]) -> float:
 class ThermalRouter:
     """Routing engine that calculates standard and thermal-aware paths for EV fleets."""
 
-    def __init__(self, alpha: float = 0.05, beta: float = 1.5) -> None:
+    def __init__(self, alpha: float = 0.05, beta: float = 2.0) -> None:
         """Initialize router with thermal penalty hyperparameters.
 
         Args:

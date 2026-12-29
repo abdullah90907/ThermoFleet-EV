@@ -253,19 +253,26 @@ class OpenMeteoClient:
                 cell_lat = round(min_lat + (i + 0.5) * lat_step, 6)
                 cell_lon = round(min_lon + (j + 0.5) * lon_step, 6)
 
-                norm_dist = math.sqrt(
-                    ((cell_lat - center_lat) / half_lat) ** 2
-                    + ((cell_lon - center_lon) / half_lon) ** 2
+                norm_lat = (cell_lat - center_lat) / half_lat
+                norm_lon = (cell_lon - center_lon) / half_lon
+                norm_dist = math.sqrt(norm_lat ** 2 + norm_lon ** 2)
+
+                # Deterministic urban heat-island corridor (hotter along main asphalt core,
+                # cooler shaded park/residential pockets offset to the side of the core)
+                urban_gradient = max(0.0, 1.0 - norm_dist / 1.35) * 4.5
+                corridor_dist = abs(norm_lat - 0.85 * norm_lon) / math.sqrt(1.0 + 0.85 ** 2)
+                asphalt_corridor = 4.2 * math.exp(-((corridor_dist / 0.22) ** 2))
+                shaded_pocket = -5.5 * math.exp(
+                    -(((norm_lat - 0.35) / 0.38) ** 2 + ((norm_lon + 0.25) / 0.38) ** 2)
                 )
-                # Deterministic urban core gradient (strongest at city center)
-                urban_gradient = max(0.0, 1.0 - norm_dist / 1.45) * 6.5
-                # Deterministic micro-corridor variation (asphalt vs tree canopy)
-                canopy_variation = 1.6 * math.sin(i * 0.9 + j * 0.45) * math.cos(j * 0.7)
+                canopy_variation = 1.2 * math.sin(i * 0.9 + j * 0.45) * math.cos(j * 0.7)
 
                 surface_temp = (
                     ambient_temp
                     + solar_heating_offset
                     + urban_gradient
+                    + asphalt_corridor
+                    + shaded_pocket
                     + canopy_variation
                     - wind_cooling
                 )
