@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     GROQ_API_KEY: Optional[str] = None
     GROQ_MODEL: str = "llama-3.3-70b-versatile"
 
+    # Optional Open Charge Map API key for higher rate limits
+    OPENCHARGEMAP_API_KEY: Optional[str] = None
+
+    # CORS Origins (comma-separated URLs, or "*" to allow all without credentials)
+    ALLOWED_ORIGINS: str = "*"
+
     # Microclimate & Fleet Defaults
     DEFAULT_CITY: str = "Phoenix, AZ"
     DEFAULT_BBOX: List[float] = [33.4484, -112.0740, 33.4684, -112.0540]

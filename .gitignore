@@ -4,6 +4,8 @@
 .env.local
 .env.production
 .env.development
+!.env.example
+!.env.local.example
 
 # ── Python ────────────────────────────────────────────────────────
 __pycache__/
@@ -16,11 +18,16 @@ build/
 venv/
 .venv/
 
+# ── Runtime Caches (OSMnx / API) ──────────────────────────────────
+backend/cache/
+cache/
+
 # ── Node / Frontend ──────────────────────────────────────────────
 node_modules/
 .next/
 out/
 .vercel/
+coverage/
 *.tsbuildinfo
 
 # ── OS & IDE ──────────────────────────────────────────────────────
@@ -30,6 +37,9 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+*.tmp
+*.bak
+*.pid
 
 # ── Pytest / Coverage ────────────────────────────────────────────
 .pytest_cache/

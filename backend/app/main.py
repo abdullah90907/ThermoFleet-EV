@@ -5,6 +5,7 @@ Enterprise microclimate navigation, electrothermal fleet dispatch, and autonomou
 
 import asyncio
 import math
+import os
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Dict, List, Optional
 
@@ -116,11 +117,19 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Configure CORS Middleware (credentials disabled when allowing wildcard origins)
+# Configure CORS Middleware from ALLOWED_ORIGINS env var
+_raw_origins = [
+    origin.strip().rstrip("/")
+    for origin in settings.ALLOWED_ORIGINS.split(",")
+    if origin.strip()
+]
+_allowed_origins = _raw_origins if _raw_origins else ["*"]
+_allow_credentials = "*" not in _allowed_origins
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=False,
+    allow_origins=_allowed_origins,
+    allow_credentials=_allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -417,4 +426,9 @@ async def agent_chat(request: AgentChatRequest) -> AgentChatResponse:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run(
+        "app.main:app",
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8000")),
+        reload=os.getenv("RELOAD", "false").lower() == "true",
+    )

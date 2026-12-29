@@ -1,0 +1,4 @@
+# Optional heavy ML dependencies for live Chronos-2 probabilistic forecasting (~2.5 GB with PyTorch).
+# Keep separate from requirements.txt so Railway builds stay fast and compact.
+# thermal_forecaster.py automatically falls back to deterministic quantile forecasting if omitted.
+chronos-forecasting>=2.0
