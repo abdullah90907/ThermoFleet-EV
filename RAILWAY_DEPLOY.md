@@ -28,7 +28,7 @@ git status
 Connect your GitHub repo (`abdullah90907/ThermoFleet-EV`) and create **two services** inside one Railway project:
 
 ### Service A: `backend`
-- **Root Directory:** `backend` (Railway auto-detects `backend/Dockerfile`)
+- **Root Directory:** `/backend` *(include the leading slash `/` — Railway isolates the build to `backend/` and auto-detects `backend/Dockerfile`)*
 - **Settings → Deploy → Healthcheck Path:** `/api/v1/health`
 - **Settings → Networking:** Click **Generate Domain** and copy the URL (e.g. `https://thermofleet-backend.up.railway.app`)
 - **Variables:**
@@ -46,7 +46,7 @@ Connect your GitHub repo (`abdullah90907/ThermoFleet-EV`) and create **two servi
 > **Chronos-2 ML Forecasting:** `chronos-forecasting` (~2.5 GB with PyTorch) is split into `backend/requirements-ml.txt` to keep Railway builds fast and small. Without it, `/api/v1/thermal/forecast` automatically uses the built-in statistical quantile fallback (`forecast_source: "FALLBACK"`).
 
 ### Service B: `frontend`
-- **Root Directory:** `frontend` (Railway auto-detects `frontend/Dockerfile`)
+- **Root Directory:** `/frontend` *(include the leading slash `/` — Railway isolates the build to `frontend/` and auto-detects `frontend/Dockerfile`)*
 - **Settings → Deploy → Healthcheck Path:** `/`
 - **Settings → Networking:** Click **Generate Domain**, then paste that URL into the `backend` service's `ALLOWED_ORIGINS`.
 - **Variables:**
