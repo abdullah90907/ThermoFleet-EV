@@ -20,6 +20,11 @@ from app.config import settings
 from app.schemas.agent_schema import AgentChatRequest, AgentChatResponse
 from app.schemas.route_schema import RouteComparisonResponse, RouteRequest
 from app.schemas.thermal_schema import ThermalGridRequest, ThermalGridResponse
+from app.services.fleet_dispatcher import (
+    DispatchOptimizeRequest,
+    DispatchOptimizeResponse,
+    optimize_dispatch,
+)
 from app.services.graph_engine import graph_engine
 from app.services.spatial_matcher import spatial_matcher
 from app.services.thermal_forecaster import (
@@ -293,6 +298,71 @@ async def calculate_route(request: RouteRequestExt) -> RouteComparisonResponseEx
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Route calculation failed: {str(exc)}",
+        ) from exc
+
+
+@app.post(
+    "/api/v1/dispatch/optimize",
+    tags=["Multi-Stop Dispatch"],
+    summary="Optimize Multi-Stop Electrothermal Fleet Dispatch",
+    response_model=DispatchOptimizeResponse,
+    status_code=status.HTTP_200_OK,
+)
+async def dispatch_optimize(request: DispatchOptimizeRequest) -> DispatchOptimizeResponse:
+    """Cluster and order delivery stops across EV vans, insert DCFC charge stops, and simulate battery ODE."""
+    try:
+        all_coords = [request.depot] + [s.coordinate for s in request.stops]
+        lats = [c.latitude for c in all_coords]
+        lngs = [c.longitude for c in all_coords]
+        center_lat = (min(lats) + max(lats)) / 2.0
+        center_lng = (min(lngs) + max(lngs)) / 2.0
+
+        dlat = (max(lats) - min(lats)) * 111000.0
+        dlon = (max(lngs) - min(lngs)) * 111000.0 * math.cos(math.radians(center_lat))
+        span_m = math.sqrt(dlat**2 + dlon**2)
+        dist_radius = max(3000, min(3800, int(span_m / 2.0 + 1200)))
+
+        buffer_deg = (dist_radius / 111000.0) * 1.15
+        bbox = [
+            round(center_lat - buffer_deg, 6),
+            round(center_lng - buffer_deg, 6),
+            round(center_lat + buffer_deg, 6),
+            round(center_lng + buffer_deg, 6),
+        ]
+
+        graph = await asyncio.to_thread(
+            graph_engine.load_or_fetch_graph,
+            center_lat,
+            center_lng,
+            dist_radius,
+        )
+
+        thermal_response, data_source = await open_meteo_client.get_heat_intelligence(
+            bbox=bbox, resolution="20m", city=request.city, hour=request.hour
+        )
+        thermal_cells = thermal_response.cells
+        if request.heatwave_replay:
+            thermal_cells = scale_cells_for_heatwave(thermal_cells, 36.0, 47.5)
+            data_source = "SIM"
+
+        edge_telemetry = await asyncio.to_thread(
+            spatial_matcher.match_temperatures_to_edges,
+            graph,
+            thermal_cells,
+        )
+
+        return await asyncio.to_thread(
+            optimize_dispatch,
+            request,
+            graph,
+            thermal_cells,
+            edge_telemetry,
+            data_source,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Multi-stop dispatch optimization failed: {str(exc)}",
         ) from exc
 
 

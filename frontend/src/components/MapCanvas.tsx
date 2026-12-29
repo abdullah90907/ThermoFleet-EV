@@ -2,63 +2,51 @@
 
 import React, { useEffect, useRef, useCallback, useMemo, useState } from "react";
 import {
+  AttributionControl,
   Map as MaplibreMap,
   Marker,
   NavigationControl,
   LngLatBounds,
-  type IControl,
+  setWorkerUrl,
+  type GeoJSONSource,
+  type MapLayerMouseEvent,
   type MapMouseEvent,
-  type StyleSpecification,
 } from "maplibre-gl";
-import { MapLibreOverlay } from "@deck.gl/maplibre";
-import { H3HexagonLayer } from "@deck.gl/geo-layers";
-import { PathLayer, ScatterplotLayer } from "@deck.gl/layers";
-import { latLngToCell } from "h3-js";
-import type { PickingInfo } from "@deck.gl/core";
+import { cellToBoundary, latLngToCell } from "h3-js";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { BatteryCharging, Box, Crosshair, Layers, Route as RouteIcon } from "lucide-react";
+import {
+  BatteryCharging,
+  Box,
+  Building2,
+  Flame,
+  Hexagon,
+  Plus,
+  Route as RouteIcon,
+} from "lucide-react";
+import { evaluateVehicleState } from "@/lib/fleetSim";
 import type {
   Coordinate,
+  DispatchOptimizeResponse,
+  LiveVehicleState,
+  ManifestStop,
   ThermalCell,
-  RouteComparisonResponse,
-  FleetVehicle,
 } from "@/types";
 
-/* ── Props ─────────────────────────────────────────────────────── */
+export type ThermalMode = "heatmap" | "hex3d" | "off";
+
 interface MapCanvasProps {
   thermalCells: ThermalCell[];
-  routeData: RouteComparisonResponse | null;
-  origin: Coordinate;
-  destination: Coordinate;
-  fleetVehicles: FleetVehicle[];
-  selectedVehicle: string | null;
-  cityKey?: string;
-  timeOfDay?: number;
-  heatwaveReplay?: boolean;
-  onMarkerDrag: (type: "origin" | "destination", coord: Coordinate) => void;
-  onCustomRoute?: (origin: Coordinate, destination: Coordinate) => void;
+  dispatchPlan: DispatchOptimizeResponse | null;
+  depot: Coordinate;
+  manifestStops: ManifestStop[];
+  liveStates: Record<string, LiveVehicleState>;
+  selectedVehicleId: string | null;
+  cityKey: string;
+  simTimeRef: React.MutableRefObject<number>;
+  addStopMode: boolean;
+  followEv: boolean;
+  onAddStopAt: (coord: Coordinate) => void;
   onSelectVehicle: (id: string) => void;
-}
-
-interface H3ThermalBin {
-  hex: string;
-  avgTemp: number;
-  maxTemp: number;
-  persistenceHours: number;
-  exceedance: boolean;
-  solarLoadWm2: number;
-}
-
-interface RouteSegmentDatum {
-  path: [number, number, number][];
-}
-
-interface ChargerStation {
-  id: string;
-  name: string;
-  powerKw: number;
-  position: [number, number];
-  status: string;
 }
 
 interface TooltipState {
@@ -69,894 +57,957 @@ interface TooltipState {
   accent: string;
 }
 
-const FREE_DARK_RASTER_STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    "esri-dark-base": {
-      type: "raster",
-      tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-      ],
-      tileSize: 256,
-      maxzoom: 16,
-      attribution: "Esri, HERE, Garmin, © OpenStreetMap contributors",
-    },
-    "esri-dark-labels": {
-      type: "raster",
-      tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-      ],
-      tileSize: 256,
-      maxzoom: 16,
-    },
-  },
-  layers: [
-    {
-      id: "esri-dark-base-layer",
-      type: "raster",
-      source: "esri-dark-base",
-      minzoom: 0,
-      maxzoom: 22,
-      paint: {
-        "raster-contrast": 0.25,
-        "raster-brightness-min": 0.05,
-        "raster-brightness-max": 0.82,
-      },
-    },
-    {
-      id: "esri-dark-labels-layer",
-      type: "raster",
-      source: "esri-dark-labels",
-      minzoom: 0,
-      maxzoom: 22,
-      paint: {
-        "raster-opacity": 0.78,
-      },
-    },
-  ],
-};
+// Free OpenFreeMap dark vector style with real buildings, highways, parks & street names (no API key)
+const OPENFREEMAP_DARK_STYLE = "https://tiles.openfreemap.org/styles/dark";
+const EMPTY_FC: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+const H3_RESOLUTION = 9;
 
-const CHARGER_STATIONS: ChargerStation[] = [
-  { id: "ea-dtphx", name: "Electrify America · Downtown", powerKw: 150, position: [-112.0713, 33.4458], status: "Online" },
-  { id: "evgo-phx", name: "EVgo · Sky Harbor Hub", powerKw: 150, position: [-112.0078, 33.4373], status: "Online" },
-  { id: "cp-central", name: "ChargePoint · Central Corridor", powerKw: 62.5, position: [-112.0738, 33.4695], status: "Online" },
-  { id: "ea-tempe", name: "Electrify America · Tempe Mill", powerKw: 150, position: [-111.9402, 33.4258], status: "Online" },
-  { id: "evgo-scottsdale", name: "EVgo · Old Town Scottsdale", powerKw: 100, position: [-111.9261, 33.4942], status: "Online" },
-];
-
-const H3_RESOLUTION = 8;
-
-/* ── Coordinate Validation: Guarantee [lng, lat] Order ─────────── */
-function toLngLat(c: Coordinate): [number, number] {
-  const lat = Number(c.latitude);
-  const lng = Number(c.longitude);
-  if (Math.abs(lat) > 90 && Math.abs(lng) <= 90) {
-    return [lat, lng];
-  }
-  return [lng, lat];
+function tempToHexColor(temp: number): string {
+  if (temp < 15) return "#334155";
+  if (temp < 25) return "#3b82f6";
+  if (temp < 35) return "#10b981";
+  if (temp < 40) return "#f59e0b";
+  if (temp < 44) return "#f97316";
+  return "#ef4444";
 }
 
-/* ── Physical Temperature Color Scale ──────────────────────────── */
-// Cool temps (<25°C) render slate/blue; amber/red reserved strictly for >35°C.
-function tempToRgba(temp: number): [number, number, number, number] {
-  if (temp < 15) return [51, 65, 85, 130]; // Cool slate
-  if (temp < 25) {
-    const k = (temp - 15) / 10;
-    return [
-      Math.round(51 + (59 - 51) * k),
-      Math.round(65 + (130 - 65) * k),
-      Math.round(85 + (210 - 85) * k),
-      145,
-    ];
-  }
-  if (temp < 35) {
-    const k = (temp - 25) / 10;
-    return [
-      Math.round(59 + (16 - 59) * k),
-      Math.round(130 + (185 - 130) * k),
-      Math.round(210 + (129 - 210) * k),
-      155,
-    ];
-  }
-  if (temp < 40) {
-    const k = (temp - 35) / 5;
-    return [
-      Math.round(245 + (249 - 245) * k),
-      Math.round(158 + (115 - 158) * k),
-      Math.round(11 + (22 - 11) * k),
-      180,
-    ];
-  }
-  if (temp < 45) {
-    const k = (temp - 40) / 5;
-    return [
-      Math.round(249 + (239 - 249) * k),
-      Math.round(115 + (68 - 115) * k),
-      Math.round(22 + (68 - 22) * k),
-      195,
-    ];
-  }
-  return [220, 38, 38, 210];
+function tempToHeatWeight(temp: number): number {
+  return Math.max(0.08, Math.min(1, (temp - 10) / 38));
 }
 
-function estimateSolarWm2(hour: number, heatwaveReplay: boolean): number {
-  if (heatwaveReplay) return 960;
-  const rad = ((hour - 13) / 6) * (Math.PI / 2);
-  if (Math.abs(rad) >= Math.PI / 2) return 0;
-  return Math.round(880 * Math.cos(rad));
+function tempToHeightMeters(temp: number): number {
+  return Math.round(Math.max(8, Math.min(85, (temp - 10) * 2.1)));
 }
 
-function hexElevationValue(temp: number): number {
-  return Math.max(1.5, (temp - 8) * 0.85);
+function buildDepotPin(): HTMLElement {
+  const el = document.createElement("div");
+  el.style.width = "26px";
+  el.style.height = "26px";
+  el.style.borderRadius = "7px";
+  el.style.background = "#F4F4F5";
+  el.style.color = "#09090B";
+  el.style.border = "2.5px solid #09090B";
+  el.style.boxShadow = "0 4px 14px rgba(0,0,0,0.7)";
+  el.style.display = "flex";
+  el.style.alignItems = "center";
+  el.style.justifyContent = "center";
+  el.style.fontFamily = "'JetBrains Mono', monospace";
+  el.style.fontSize = "12px";
+  el.style.fontWeight = "800";
+  el.textContent = "D";
+  el.setAttribute("aria-label", "Fleet Depot");
+  el.title = "Fleet Depot (Start / Return)";
+  return el;
 }
 
-/* ── Build True Dashed Sub-segments for Shortest Path ──────────── */
-function buildDashedSegments(coords: Coordinate[], zMeters: number): RouteSegmentDatum[] {
-  if (coords.length < 2) return [];
-  const pairs = coords.map(toLngLat);
-  const segments: RouteSegmentDatum[] = [];
-  const dashLenDeg = 0.0008;
-  const gapLenDeg = 0.00045;
-  let remaining = dashLenDeg;
-  let drawing = true;
-  let current: [number, number, number][] = [[pairs[0][0], pairs[0][1], zMeters]];
-
-  for (let i = 0; i < pairs.length - 1; i++) {
-    let ax = pairs[i][0];
-    let ay = pairs[i][1];
-    const bx = pairs[i + 1][0];
-    const by = pairs[i + 1][1];
-    let segDist = Math.hypot(bx - ax, by - ay);
-    if (segDist < 1e-9) continue;
-
-    while (segDist > 1e-9) {
-      if (segDist <= remaining) {
-        if (drawing) current.push([bx, by, zMeters]);
-        remaining -= segDist;
-        segDist = 0;
-      } else {
-        const ratio = remaining / segDist;
-        const nx = ax + (bx - ax) * ratio;
-        const ny = ay + (by - ay) * ratio;
-        if (drawing) {
-          current.push([nx, ny, zMeters]);
-          if (current.length >= 2) segments.push({ path: current });
-          current = [];
-        } else {
-          current = [[nx, ny, zMeters]];
-        }
-        ax = nx;
-        ay = ny;
-        segDist -= remaining;
-        drawing = !drawing;
-        remaining = drawing ? dashLenDeg : gapLenDeg;
+/** Tune OpenFreeMap dark style so roads, parks, and labels stay crisp and legible. */
+function enhanceBasemapContrast(map: MaplibreMap) {
+  const updates: Array<[string, string, unknown]> = [
+    ["background", "background-color", "#0c0f14"],
+    ["water", "fill-color", "#142238"],
+    ["landuse_park", "fill-color", "#13261d"],
+    ["landcover_wood", "fill-color", "#13261d"],
+    ["highway_minor", "line-color", "#2b3342"],
+    ["highway_major_casing", "line-color", "#475569"],
+    ["highway_major_inner", "line-color", "#1f2735"],
+    ["highway_motorway_casing", "line-color", "#64748b"],
+    ["highway_motorway_inner", "line-color", "#273244"],
+    ["highway_name_other", "text-color", "#94a3b8"],
+    ["highway_name_motorway", "text-color", "#cbd5e1"],
+    ["place_suburb", "text-color", "#cbd5e1"],
+    ["place_city", "text-color", "#e2e8f0"],
+    ["place_city_large", "text-color", "#f1f5f9"],
+    ["building", "fill-color", "#151a24"],
+    ["building", "fill-outline-color", "#242c3c"],
+  ];
+  const dynamicMap = map as unknown as {
+    setPaintProperty: (layer: string, name: string, value: unknown) => void;
+  };
+  for (const [layerId, prop, val] of updates) {
+    if (map.getLayer(layerId)) {
+      try {
+        dynamicMap.setPaintProperty(layerId, prop, val);
+      } catch {
+        // Ignore if style layer doesn't expose property
       }
     }
   }
-  if (drawing && current.length >= 2) segments.push({ path: current });
-  return segments;
 }
 
-function interpolateAlongPath(path: Coordinate[], progress: number): [number, number] {
-  if (path.length === 0) return [-112.074, 33.4484];
-  if (path.length === 1) return toLngLat(path[0]);
-  const p = ((progress % 1) + 1) % 1;
-  const scaled = p * (path.length - 1);
-  const idx = Math.min(path.length - 2, Math.floor(scaled));
-  const frac = scaled - idx;
-  const [ax, ay] = toLngLat(path[idx]);
-  const [bx, by] = toLngLat(path[idx + 1]);
-  return [ax + (bx - ax) * frac, ay + (by - ay) * frac];
-}
-
-/* ── Minimal Vehicle Dot Marker ────────────────────────────────── */
-function createVehicleDotElement(
-  vehicle: FleetVehicle,
-  isSelected: boolean,
-  onClick: () => void,
-  onHoverChange: (hovered: boolean) => void,
-): HTMLElement {
-  const wrapper = document.createElement("div");
-  wrapper.style.cursor = "pointer";
-  wrapper.style.display = "flex";
-  wrapper.style.alignItems = "center";
-  wrapper.style.justifyContent = "center";
-  wrapper.onclick = (e) => {
-    e.stopPropagation();
-    onClick();
-  };
-  wrapper.onmouseenter = () => onHoverChange(true);
-  wrapper.onmouseleave = () => onHoverChange(false);
-
-  const size = isSelected ? 14 : 11;
-  const dotColor =
-    vehicle.status === "charging"
-      ? "#F59E0B"
-      : vehicle.batteryTemp > 38
-        ? "#EF4444"
-        : "#10B981";
-  const ring = isSelected ? "2.5px solid #F4F4F5" : "2px solid #09090B";
-
-  const dot = document.createElement("div");
-  dot.style.width = `${size}px`;
-  dot.style.height = `${size}px`;
-  dot.style.borderRadius = "9999px";
-  dot.style.background = dotColor;
-  dot.style.border = ring;
-  dot.style.boxShadow = isSelected
-    ? "0 0 0 3px rgba(244,244,245,0.25)"
-    : "0 1px 4px rgba(0,0,0,0.65)";
-  wrapper.appendChild(dot);
-
-  return wrapper;
-}
-
-/* ── Component ─────────────────────────────────────────────────── */
 export default function MapCanvas({
   thermalCells,
-  routeData,
-  origin,
-  destination,
-  fleetVehicles,
-  selectedVehicle,
-  cityKey = "Phoenix, AZ",
-  timeOfDay = 13.0,
-  heatwaveReplay = false,
-  onMarkerDrag,
-  onCustomRoute,
+  dispatchPlan,
+  depot,
+  manifestStops,
+  liveStates,
+  selectedVehicleId,
+  cityKey,
+  simTimeRef,
+  addStopMode,
+  followEv,
+  onAddStopAt,
   onSelectVehicle,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MaplibreMap | null>(null);
-  const overlayRef = useRef<MapLibreOverlay | null>(null);
-  const isMapLoaded = useRef<boolean>(false);
-  const originMarkerRef = useRef<Marker | null>(null);
-  const destMarkerRef = useRef<Marker | null>(null);
-  const fleetMarkerRefs = useRef<Map<string, Marker>>(new Map());
-  const routeRef = useRef<RouteComparisonResponse | null>(routeData);
-  const fleetRef = useRef<FleetVehicle[]>(fleetVehicles);
+  const isMapLoaded = useRef(false);
+  const depotMarkerRef = useRef<Marker | null>(null);
+  const planRef = useRef<DispatchOptimizeResponse | null>(dispatchPlan);
+  const selectedRef = useRef<string | null>(selectedVehicleId);
+  const followRef = useRef<boolean>(followEv);
+  const addStopModeRef = useRef(addStopMode);
+  const onAddStopAtRef = useRef(onAddStopAt);
+  const onSelectVehicleRef = useRef(onSelectVehicle);
   const lastFitCityRef = useRef<string | null>(null);
-  const hasFitInitialRef = useRef<boolean>(false);
-  const clickOriginRef = useRef<Coordinate | null>(null);
-  const onCustomRouteRef = useRef(onCustomRoute);
+  const lastPanMsRef = useRef(0);
 
   const [is3D, setIs3D] = useState(true);
-  const [showThermalHexes, setShowThermalHexes] = useState(true);
+  const [thermalMode, setThermalMode] = useState<ThermalMode>("heatmap");
+  const [showBuildings, setShowBuildings] = useState(true);
   const [showRoutes, setShowRoutes] = useState(true);
   const [showChargers, setShowChargers] = useState(true);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
   const [hoveredVehicleId, setHoveredVehicleId] = useState<string | null>(null);
-  const [clickStage, setClickStage] = useState<"idle" | "awaiting-dest">("idle");
-  const [pendingOrigin, setPendingOrigin] = useState<Coordinate | null>(null);
 
-  useEffect(() => {
-    routeRef.current = routeData;
-  }, [routeData]);
+  useEffect(() => { planRef.current = dispatchPlan; }, [dispatchPlan]);
+  useEffect(() => { selectedRef.current = selectedVehicleId; }, [selectedVehicleId]);
+  useEffect(() => { followRef.current = followEv; }, [followEv]);
+  useEffect(() => { addStopModeRef.current = addStopMode; }, [addStopMode]);
+  useEffect(() => { onAddStopAtRef.current = onAddStopAt; }, [onAddStopAt]);
+  useEffect(() => { onSelectVehicleRef.current = onSelectVehicle; }, [onSelectVehicle]);
 
-  useEffect(() => {
-    fleetRef.current = fleetVehicles;
-  }, [fleetVehicles]);
+  /* ── Smooth Ground Heatmap Points GeoJSON ───────────────────── */
+  const heatPointsFc = useMemo<GeoJSON.FeatureCollection>(() => ({
+    type: "FeatureCollection",
+    features: thermalCells.map((c) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [c.longitude, c.latitude] },
+      properties: {
+        temp: c.temperature_c,
+        weight: tempToHeatWeight(c.temperature_c),
+        persistenceHours: c.persistence_hours,
+      },
+    })),
+  }), [thermalCells]);
 
-  useEffect(() => {
-    onCustomRouteRef.current = onCustomRoute;
-  }, [onCustomRoute]);
-
-  /* ── Aggregate thermal points into H3 Res 8 Hex Bins ────────── */
-  const { hexBins, routeZ } = useMemo(() => {
-    const baseSolar = estimateSolarWm2(timeOfDay, heatwaveReplay);
-    const map = new Map<
-      string,
-      { sumTemp: number; maxTemp: number; sumPersist: number; count: number }
-    >();
-
-    for (const cell of thermalCells) {
-      const [lng, lat] = toLngLat({ latitude: cell.latitude, longitude: cell.longitude });
+  /* ── H3 Res-9 3D Thermal Hexes GeoJSON ──────────────────────── */
+  const hexGeoJson = useMemo<GeoJSON.FeatureCollection>(() => {
+    const agg = new Map<string, { sum: number; max: number; persist: number; count: number }>();
+    for (const c of thermalCells) {
       let hex: string;
       try {
-        hex = latLngToCell(lat, lng, H3_RESOLUTION);
+        hex = latLngToCell(c.latitude, c.longitude, H3_RESOLUTION);
       } catch {
         continue;
       }
-      const existing = map.get(hex);
-      if (existing) {
-        existing.sumTemp += cell.temperature_c;
-        existing.maxTemp = Math.max(existing.maxTemp, cell.temperature_c);
-        existing.sumPersist += cell.persistence_hours;
-        existing.count += 1;
+      const prev = agg.get(hex);
+      if (prev) {
+        prev.sum += c.temperature_c;
+        prev.max = Math.max(prev.max, c.temperature_c);
+        prev.persist += c.persistence_hours;
+        prev.count += 1;
       } else {
-        map.set(hex, {
-          sumTemp: cell.temperature_c,
-          maxTemp: cell.temperature_c,
-          sumPersist: cell.persistence_hours,
-          count: 1,
-        });
+        agg.set(hex, { sum: c.temperature_c, max: c.temperature_c, persist: c.persistence_hours, count: 1 });
       }
     }
-
-    const bins: H3ThermalBin[] = [];
-    let maxHeight = 0;
-    map.forEach((v, hex) => {
-      const avgTemp = parseFloat((v.sumTemp / v.count).toFixed(1));
-      maxHeight = Math.max(maxHeight, hexElevationValue(avgTemp) * 3);
-      bins.push({
-        hex,
-        avgTemp,
-        maxTemp: parseFloat(v.maxTemp.toFixed(1)),
-        persistenceHours: parseFloat((v.sumPersist / v.count).toFixed(1)),
-        exceedance: avgTemp > 35,
-        solarLoadWm2: Math.max(0, Math.round(baseSolar + (avgTemp - 25) * 4)),
+    const features: GeoJSON.Feature[] = [];
+    agg.forEach((v, hex) => {
+      const avgTemp = parseFloat((v.sum / v.count).toFixed(1));
+      let ring: [number, number][];
+      try {
+        ring = cellToBoundary(hex, true) as [number, number][];
+      } catch {
+        return;
+      }
+      if (ring.length > 0 && (ring[0][0] !== ring[ring.length - 1][0] || ring[0][1] !== ring[ring.length - 1][1])) {
+        ring = [...ring, ring[0]];
+      }
+      features.push({
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [ring] },
+        properties: {
+          hex,
+          avgTemp,
+          maxTemp: parseFloat(v.max.toFixed(1)),
+          persistenceHours: parseFloat((v.persist / v.count).toFixed(1)),
+          color: tempToHexColor(avgTemp),
+          height: tempToHeightMeters(avgTemp),
+        },
       });
     });
+    return { type: "FeatureCollection", features };
+  }, [thermalCells]);
 
-    // Lift route PathLayers cleanly above extruded hex tops so they are never occluded
-    return { hexBins: bins, routeZ: Math.max(40, maxHeight + 25) };
-  }, [thermalCells, timeOfDay, heatwaveReplay]);
+  /* ── Multi-Vehicle Route, Stop & Charger GeoJSON ────────────── */
+  const { optRoutesFc, baseRoutesFc, stopsFc, chargersFc } = useMemo(() => {
+    const optFeatures: GeoJSON.Feature[] = [];
+    const baseFeatures: GeoJSON.Feature[] = [];
+    const stopFeatures: GeoJSON.Feature[] = [];
+    const completedSet = new Set<string>();
 
-  /* ── Build dashed shortest-path + solid emerald optimal path ── */
-  const { fastestDashed, coolLine } = useMemo(() => {
-    const fastCoords = routeData?.fastest_route.path_coordinates ?? [];
-    const coolCoords = routeData?.cool_route.path_coordinates ?? [];
-    return {
-      fastestDashed: buildDashedSegments(fastCoords, routeZ),
-      coolLine:
-        coolCoords.length >= 2
-          ? [
-            {
-              path: coolCoords.map((c): [number, number, number] => {
-                const [lng, lat] = toLngLat(c);
-                return [lng, lat, routeZ + 12];
-              }),
+    Object.values(liveStates).forEach((st) => {
+      st.completedStopIds.forEach((id) => completedSet.add(id));
+    });
+
+    if (dispatchPlan && dispatchPlan.vehicle_plans.length > 0) {
+      for (const plan of dispatchPlan.vehicle_plans) {
+        const isSel = !selectedVehicleId || selectedVehicleId === plan.vehicle_id;
+        if (plan.route_coordinates.length >= 2) {
+          optFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: plan.route_coordinates.map((c) => [c.longitude, c.latitude]),
             },
-          ]
-          : [],
+            properties: {
+              vehicleId: plan.vehicle_id,
+              color: plan.color,
+              active: isSel ? 1 : 0,
+            },
+          });
+        }
+        if (selectedVehicleId === plan.vehicle_id && plan.baseline_route_coordinates.length >= 2) {
+          baseFeatures.push({
+            type: "Feature",
+            geometry: {
+              type: "LineString",
+              coordinates: plan.baseline_route_coordinates.map((c) => [c.longitude, c.latitude]),
+            },
+            properties: { vehicleId: plan.vehicle_id },
+          });
+        }
+        for (const s of plan.stops_ordered) {
+          if (s.kind === "depot_start" || s.kind === "depot_end") continue;
+          const done = completedSet.has(s.id);
+          stopFeatures.push({
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [s.coordinate.longitude, s.coordinate.latitude] },
+            properties: {
+              id: s.id,
+              label: s.label,
+              seq: s.kind === "charger" ? "⚡" : done ? "✓" : String(s.sequence),
+              kind: s.kind,
+              done: done ? 1 : 0,
+              color:
+                s.kind === "charger"
+                  ? s.throttled
+                    ? "#F59E0B"
+                    : "#10B981"
+                  : done
+                  ? "#10B981"
+                  : plan.color,
+              temp: s.surface_temp_c,
+              power: s.charge_power_kw ?? 0,
+              throttled: s.throttled ? 1 : 0,
+            },
+          });
+        }
+      }
+    } else {
+      manifestStops.forEach((s, i) => {
+        stopFeatures.push({
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [s.coordinate.longitude, s.coordinate.latitude] },
+          properties: {
+            id: s.id,
+            label: s.label,
+            seq: String(i + 1),
+            kind: "delivery",
+            done: 0,
+            color: "#CBD5E1",
+            temp: 0,
+            power: 0,
+            throttled: 0,
+          },
+        });
+      });
+    }
+
+    const chargerFeatures: GeoJSON.Feature[] = (dispatchPlan?.available_chargers ?? []).map((ch) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: [ch.longitude, ch.latitude] },
+      properties: {
+        title: ch.title,
+        powerKw: ch.effective_power_kw,
+        nominalKw: ch.power_kw,
+        temp: ch.ground_temp_c,
+        throttled: ch.throttled ? 1 : 0,
+      },
+    }));
+
+    return {
+      optRoutesFc: { type: "FeatureCollection", features: optFeatures } as GeoJSON.FeatureCollection,
+      baseRoutesFc: { type: "FeatureCollection", features: baseFeatures } as GeoJSON.FeatureCollection,
+      stopsFc: { type: "FeatureCollection", features: stopFeatures } as GeoJSON.FeatureCollection,
+      chargersFc: { type: "FeatureCollection", features: chargerFeatures } as GeoJSON.FeatureCollection,
     };
-  }, [routeData, routeZ]);
+  }, [dispatchPlan, manifestStops, liveStates, selectedVehicleId]);
 
-  /* ── Sync deck.gl Layers ────────────────────────────────────── */
-  const syncDeckLayers = useCallback(() => {
-    const overlay = overlayRef.current;
-    if (!overlay) return;
-
-    const layers = [];
-
-    if (showThermalHexes && hexBins.length > 0) {
-      layers.push(
-        new H3HexagonLayer<H3ThermalBin>({
-          id: "thermal-h3-hex-layer",
-          data: hexBins,
-          pickable: true,
-          filled: true,
-          extruded: true,
-          opacity: 0.42,
-          coverage: 0.88,
-          elevationScale: 3,
-          getHexagon: (d) => d.hex,
-          getFillColor: (d) => tempToRgba(d.avgTemp),
-          getElevation: (d) => hexElevationValue(d.avgTemp),
-          material: { ambient: 0.72, diffuse: 0.52, shininess: 18 },
-          onHover: (info: PickingInfo<H3ThermalBin>) => {
-            if (info.object) {
-              const d = info.object;
-              const maxW = (containerRef.current?.clientWidth ?? 900) - 210;
-              setTooltip({
-                x: Math.min(info.x + 14, maxW),
-                y: Math.max(12, info.y - 12),
-                title: `Cell ${d.hex.slice(-6).toUpperCase()}`,
-                accent: d.avgTemp > 35 ? "#F59E0B" : "#10B981",
-                lines: [
-                  `Surface: ${d.avgTemp.toFixed(1)}°C (max ${d.maxTemp.toFixed(1)}°C)`,
-                  `Solar Load: ${d.solarLoadWm2} W/m²`,
-                  `Persistence: ${d.persistenceHours.toFixed(1)}h`,
-                ],
-              });
-            } else {
-              setTooltip(null);
-            }
-          },
-        }),
-      );
-    }
-
-    if (showRoutes && fastestDashed.length > 0) {
-      layers.push(
-        new PathLayer<RouteSegmentDatum>({
-          id: "shortest-route-dashed",
-          data: fastestDashed,
-          getPath: (d) => d.path,
-          getColor: [148, 163, 184, 240],
-          getWidth: 4,
-          widthUnits: "pixels",
-          widthMinPixels: 4,
-          capRounded: true,
-          pickable: true,
-          parameters: { depthCompare: "always" },
-        }),
-      );
-    }
-
-    if (showRoutes && coolLine.length > 0) {
-      layers.push(
-        new PathLayer<RouteSegmentDatum>({
-          id: "optimal-route-emerald",
-          data: coolLine,
-          getPath: (d) => d.path,
-          getColor: [16, 185, 129, 255],
-          getWidth: 5,
-          widthUnits: "pixels",
-          widthMinPixels: 4,
-          jointRounded: true,
-          capRounded: true,
-          pickable: true,
-          parameters: { depthCompare: "always" },
-        }),
-      );
-    }
-
-    if (showChargers) {
-      layers.push(
-        new ScatterplotLayer<ChargerStation>({
-          id: "ev-chargers-layer",
-          data: CHARGER_STATIONS,
-          pickable: true,
-          stroked: true,
-          filled: true,
-          radiusMinPixels: 5,
-          radiusMaxPixels: 9,
-          getPosition: (d) => [d.position[0], d.position[1], routeZ + 18],
-          getRadius: 75,
-          getFillColor: [244, 244, 245, 235],
-          getLineColor: [9, 9, 11, 255],
-          lineWidthMinPixels: 2,
-          parameters: { depthCompare: "always" },
-          onHover: (info: PickingInfo<ChargerStation>) => {
-            if (info.object) {
-              const s = info.object;
-              const maxW = (containerRef.current?.clientWidth ?? 900) - 210;
-              setTooltip({
-                x: Math.min(info.x + 14, maxW),
-                y: Math.max(12, info.y - 12),
-                title: s.name,
-                accent: "#F4F4F5",
-                lines: [`Power: ${s.powerKw} kW DCFC`, `Status: ${s.status}`],
-              });
-            } else {
-              setTooltip(null);
-            }
-          },
-        }),
-      );
-    }
-
-    overlay.setProps({ layers });
-  }, [hexBins, fastestDashed, coolLine, routeZ, showThermalHexes, showRoutes, showChargers]);
-
-  /* ── Fit Bounds ONLY on Initial Load or City Change (maxZoom: 13) */
-  const maybeFitBounds = useCallback(() => {
-    const map = mapRef.current;
-    if (!map || !isMapLoaded.current || !routeData) return;
-    if (hasFitInitialRef.current && lastFitCityRef.current === cityKey) return;
-
-    try {
-      const all = [
-        ...routeData.fastest_route.path_coordinates,
-        ...routeData.cool_route.path_coordinates,
-      ];
-      if (all.length === 0) return;
-      const bounds = new LngLatBounds();
-      all.forEach((c) => bounds.extend(toLngLat(c)));
-      map.fitBounds(bounds, {
-        padding: 90,
-        maxZoom: 13,
-        pitch: is3D ? 50 : 0,
-        bearing: is3D ? -17 : 0,
-        duration: 850,
-      });
-      hasFitInitialRef.current = true;
-      lastFitCityRef.current = cityKey;
-    } catch (e) {
-      console.warn("fitBounds:", e);
-    }
-  }, [routeData, cityKey, is3D]);
-
-  /* ── Crisp Origin/Destination Pins ──────────────────────────── */
-  const renderODMarkers = useCallback(() => {
+  /* ── Sync GeoJSON Sources & Layer Visibilities ──────────────── */
+  const syncSources = useCallback(() => {
     const map = mapRef.current;
     if (!map || !isMapLoaded.current) return;
 
-    const displayedOrigin = pendingOrigin ?? origin;
-    const [oLng, oLat] = toLngLat(displayedOrigin);
-    const [dLng, dLat] = toLngLat(destination);
+    (map.getSource("heat-points-source") as GeoJSONSource | undefined)?.setData(heatPointsFc);
+    (map.getSource("thermal-hex-source") as GeoJSONSource | undefined)?.setData(hexGeoJson);
+    (map.getSource("optimal-routes-source") as GeoJSONSource | undefined)?.setData(optRoutesFc);
+    (map.getSource("baseline-routes-source") as GeoJSONSource | undefined)?.setData(baseRoutesFc);
+    (map.getSource("stops-source") as GeoJSONSource | undefined)?.setData(stopsFc);
+    (map.getSource("chargers-source") as GeoJSONSource | undefined)?.setData(chargersFc);
 
-    if (originMarkerRef.current) {
-      originMarkerRef.current.setLngLat([oLng, oLat]);
-    } else {
-      const el = document.createElement("div");
-      el.style.width = "14px";
-      el.style.height = "14px";
-      el.style.borderRadius = "9999px";
-      el.style.background = "#10B981";
-      el.style.border = "2.5px solid #09090B";
-      el.style.boxShadow = "0 0 0 3px rgba(16,185,129,0.35)";
-      el.style.cursor = "grab";
-      el.title = "Origin (drag to move)";
-      const marker = new Marker({ element: el, draggable: true })
-        .setLngLat([oLng, oLat])
-        .addTo(map);
-      marker.on("dragend", () => {
-        const ll = marker.getLngLat();
-        onMarkerDrag("origin", { latitude: ll.lat, longitude: ll.lng });
-      });
-      originMarkerRef.current = marker;
+    if (map.getLayer("thermal-heatmap")) {
+      map.setLayoutProperty("thermal-heatmap", "visibility", thermalMode === "heatmap" ? "visible" : "none");
     }
-
-    if (destMarkerRef.current) {
-      destMarkerRef.current.setLngLat([dLng, dLat]);
-    } else {
-      const el = document.createElement("div");
-      el.style.width = "14px";
-      el.style.height = "14px";
-      el.style.borderRadius = "4px";
-      el.style.background = "#F4F4F5";
-      el.style.border = "2.5px solid #09090B";
-      el.style.boxShadow = "0 0 0 3px rgba(244,244,245,0.28)";
-      el.style.cursor = "grab";
-      el.title = "Destination (drag to move)";
-      const marker = new Marker({ element: el, draggable: true })
-        .setLngLat([dLng, dLat])
-        .addTo(map);
-      marker.on("dragend", () => {
-        const ll = marker.getLngLat();
-        onMarkerDrag("destination", { latitude: ll.lat, longitude: ll.lng });
-      });
-      destMarkerRef.current = marker;
+    for (const id of ["thermal-hex-extrusion", "thermal-hex-outline"]) {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(id, "visibility", thermalMode === "hex3d" ? "visible" : "none");
+      }
     }
-  }, [origin, destination, pendingOrigin, onMarkerDrag]);
+    if (map.getLayer("3d-buildings")) {
+      map.setLayoutProperty("3d-buildings", "visibility", showBuildings && is3D ? "visible" : "none");
+    }
+    for (const id of ["baseline-routes-line", "optimal-routes-glow", "optimal-routes-casing", "optimal-routes-line"]) {
+      if (map.getLayer(id)) {
+        map.setLayoutProperty(id, "visibility", showRoutes ? "visible" : "none");
+      }
+    }
+    if (map.getLayer("chargers-circle")) {
+      map.setLayoutProperty("chargers-circle", "visibility", showChargers ? "visible" : "none");
+    }
+  }, [
+    heatPointsFc,
+    hexGeoJson,
+    optRoutesFc,
+    baseRoutesFc,
+    stopsFc,
+    chargersFc,
+    thermalMode,
+    showBuildings,
+    is3D,
+    showRoutes,
+    showChargers,
+  ]);
 
-  /* ── Minimal Fleet Dots ─────────────────────────────────────── */
-  const renderFleetMarkers = useCallback(() => {
+  /* ── Sync Depot Pin ─────────────────────────────────────────── */
+  useEffect(() => {
     const map = mapRef.current;
     if (!map || !isMapLoaded.current) return;
+    if (depotMarkerRef.current) {
+      depotMarkerRef.current.setLngLat([depot.longitude, depot.latitude]);
+    } else {
+      depotMarkerRef.current = new Marker({ element: buildDepotPin() })
+        .setLngLat([depot.longitude, depot.latitude])
+        .addTo(map);
+    }
+  }, [depot]);
 
-    const currentIds = new Set(fleetVehicles.map((v) => v.id));
-    fleetMarkerRefs.current.forEach((marker, id) => {
-      if (!currentIds.has(id)) {
-        marker.remove();
-        fleetMarkerRefs.current.delete(id);
-      }
+  /* ── Fit Bounds on Initial Load or City Change ──────────────── */
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isMapLoaded.current || lastFitCityRef.current === cityKey) return;
+    const pts: Coordinate[] = [depot, ...manifestStops.map((s) => s.coordinate)];
+    if (dispatchPlan) {
+      for (const p of dispatchPlan.vehicle_plans) pts.push(...p.route_coordinates);
+    }
+    if (pts.length < 2) return;
+    const bounds = new LngLatBounds();
+    pts.forEach((c) => bounds.extend([c.longitude, c.latitude]));
+    map.fitBounds(bounds, {
+      padding: { top: 90, bottom: 130, left: 70, right: 70 },
+      maxZoom: 14.2,
+      pitch: is3D ? 52 : 0,
+      bearing: is3D ? -18 : 0,
+      duration: 850,
     });
+    lastFitCityRef.current = cityKey;
+  }, [cityKey, depot, manifestStops, dispatchPlan, is3D]);
 
-    fleetVehicles.forEach((vehicle) => {
-      const isSelected = selectedVehicle === vehicle.id;
-      const el = createVehicleDotElement(
-        vehicle,
-        isSelected,
-        () => onSelectVehicle(vehicle.id),
-        (hovered) => setHoveredVehicleId(hovered ? vehicle.id : null),
-      );
-      const existing = fleetMarkerRefs.current.get(vehicle.id);
-      if (existing) {
-        existing.getElement().replaceChildren(...el.children);
-      } else {
-        const [lng, lat] = toLngLat(vehicle.currentPosition);
-        const marker = new Marker({ element: el }).setLngLat([lng, lat]).addTo(map);
-        fleetMarkerRefs.current.set(vehicle.id, marker);
-      }
-    });
-  }, [fleetVehicles, selectedVehicle, onSelectVehicle]);
-
-  /* ── Animate EV Dots Along Computed Routes (Zero Re-renders) ── */
+  /* ── 60fps EV Dot Interpolation + Optional Follow Camera ────── */
   useEffect(() => {
     let rafId: number;
-    let lastNow = performance.now();
-    const progressMap = new Map<string, number>();
-
     const tick = (now: number) => {
-      const dt = Math.min(0.1, (now - lastNow) / 1000);
-      lastNow = now;
+      const map = mapRef.current;
+      const evSrc = map?.getSource("ev-fleet-source") as GeoJSONSource | undefined;
+      const plan = planRef.current;
+      if (isMapLoaded.current && evSrc && plan && map) {
+        const t = simTimeRef.current;
+        const sel = selectedRef.current;
+        let followPos: [number, number] | null = null;
 
-      const currentRoute = routeRef.current;
-      const vehicles = fleetRef.current;
-
-      if (isMapLoaded.current && currentRoute) {
-        const coolPath = currentRoute.cool_route.path_coordinates;
-        const fastPath = currentRoute.fastest_route.path_coordinates;
-
-        vehicles.forEach((v, idx) => {
-          if (v.status !== "en-route") return;
-          const path = idx % 2 === 0 ? coolPath : fastPath;
-          if (!path || path.length < 2) return;
-          const marker = fleetMarkerRefs.current.get(v.id);
-          if (!marker) return;
-
-          const speedFactor = 0.045 + idx * 0.01;
-          const prev = progressMap.get(v.id) ?? v.routeProgress;
-          const next = (prev + dt * speedFactor) % 1;
-          progressMap.set(v.id, next);
-
-          const [lng, lat] = interpolateAlongPath(path, next);
-          marker.setLngLat([lng, lat]);
+        const features: GeoJSON.Feature[] = plan.vehicle_plans.map((vp) => {
+          const st = evaluateVehicleState(vp, t);
+          if (sel === vp.vehicle_id) followPos = [st.lng, st.lat];
+          return {
+            type: "Feature",
+            geometry: { type: "Point", coordinates: [st.lng, st.lat] },
+            properties: {
+              id: vp.vehicle_id,
+              label: vp.label,
+              color: st.phase === "charging" ? "#F59E0B" : vp.color,
+              selected: sel === vp.vehicle_id ? 1 : 0,
+            },
+          };
         });
-      }
+        evSrc.setData({ type: "FeatureCollection", features });
 
+        if (followRef.current && followPos && now - lastPanMsRef.current > 220) {
+          lastPanMsRef.current = now;
+          map.easeTo({ center: followPos, duration: 210, easing: (x) => x });
+        }
+      }
       rafId = requestAnimationFrame(tick);
     };
-
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, []);
+  }, [simTimeRef]);
 
-  /* ── Initialize MapLibre GL (CARTO Dark Matter) + Overlay ───── */
+  /* ── Init Native MapLibre GL 3D Vector City ─────────────────── */
   useEffect(() => {
     if (typeof window === "undefined" || !containerRef.current || mapRef.current) return;
 
+    setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
+
     const map = new MaplibreMap({
       container: containerRef.current,
-      style: FREE_DARK_RASTER_STYLE,
-      center: [-112.065, 33.458],
-      zoom: 12.6,
-      pitch: 45,
-      bearing: -17,
+      style: OPENFREEMAP_DARK_STYLE,
+      center: [depot.longitude, depot.latitude],
+      zoom: 13.4,
+      pitch: 52,
+      bearing: -18,
+      attributionControl: false,
       canvasContextAttributes: { antialias: true },
     });
 
+    map.addControl(new AttributionControl({ compact: true }), "bottom-left");
     map.addControl(new NavigationControl({ showCompass: true }), "bottom-right");
-
-    const overlay = new MapLibreOverlay({
-      interleaved: false,
-      layers: [],
-    });
-    map.addControl(overlay as unknown as IControl);
-    overlayRef.current = overlay;
 
     map.on("load", () => {
       isMapLoaded.current = true;
       map.resize();
-      syncDeckLayers();
-      renderODMarkers();
-      renderFleetMarkers();
-      maybeFitBounds();
-    });
+      enhanceBasemapContrast(map);
 
-    // Click-to-route: 1st click sets Origin, 2nd click sets Destination & calculates route
-    map.on("click", (e: MapMouseEvent) => {
-      const clickedCoord: Coordinate = {
-        latitude: parseFloat(e.lngLat.lat.toFixed(6)),
-        longitude: parseFloat(e.lngLat.lng.toFixed(6)),
-      };
-      if (!clickOriginRef.current) {
-        clickOriginRef.current = clickedCoord;
-        setPendingOrigin(clickedCoord);
-        setClickStage("awaiting-dest");
-      } else {
-        const customOrigin = clickOriginRef.current;
-        clickOriginRef.current = null;
-        setPendingOrigin(null);
-        setClickStage("idle");
-        onCustomRouteRef.current?.(customOrigin, clickedCoord);
+      try {
+        map.setLight({ anchor: "viewport", color: "#e2e8f0", intensity: 0.48, position: [1.5, 90, 60] });
+      } catch {
+        // optional lighting
       }
+
+      map.addSource("heat-points-source", { type: "geojson", data: EMPTY_FC });
+      map.addSource("thermal-hex-source", { type: "geojson", data: EMPTY_FC });
+      map.addSource("baseline-routes-source", { type: "geojson", data: EMPTY_FC });
+      map.addSource("optimal-routes-source", { type: "geojson", data: EMPTY_FC });
+      map.addSource("chargers-source", { type: "geojson", data: EMPTY_FC });
+      map.addSource("stops-source", { type: "geojson", data: EMPTY_FC });
+      map.addSource("ev-fleet-source", { type: "geojson", data: EMPTY_FC });
+
+      // Insert ground heatmap UNDER road labels & 3D buildings when available
+      const beforeBuildings = map.getLayer("building") ? "building" : undefined;
+
+      // 1. Smooth ground-level thermal heatmap (never occludes streets or 3D buildings!)
+      map.addLayer(
+        {
+          id: "thermal-heatmap",
+          type: "heatmap",
+          source: "heat-points-source",
+          paint: {
+            "heatmap-weight": ["get", "weight"],
+            "heatmap-intensity": ["interpolate", ["linear"], ["zoom"], 10, 0.7, 15, 1.35],
+            "heatmap-color": [
+              "interpolate",
+              ["linear"],
+              ["heatmap-density"],
+              0, "rgba(0,0,0,0)",
+              0.2, "rgba(59,130,246,0.38)",
+              0.42, "rgba(16,185,129,0.48)",
+              0.65, "rgba(245,158,11,0.58)",
+              0.84, "rgba(249,115,22,0.68)",
+              1, "rgba(239,68,68,0.78)",
+            ],
+            "heatmap-radius": ["interpolate", ["linear"], ["zoom"], 10, 26, 13, 46, 16, 72],
+            "heatmap-opacity": 0.72,
+          },
+        },
+        beforeBuildings,
+      );
+
+      // 2. Real 3D City Buildings from OpenFreeMap vector tiles
+      if (map.getSource("openmaptiles")) {
+        const beforeLabels = map.getLayer("highway_name_other") ? "highway_name_other" : undefined;
+        map.addLayer(
+          {
+            id: "3d-buildings",
+            type: "fill-extrusion",
+            source: "openmaptiles",
+            "source-layer": "building",
+            minzoom: 12,
+            filter: ["!=", ["get", "hide_3d"], true],
+            paint: {
+              "fill-extrusion-color": [
+                "interpolate",
+                ["linear"],
+                ["coalesce", ["get", "render_height"], 10],
+                0, "#181f2c",
+                30, "#232c3d",
+                80, "#334155",
+              ],
+              "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
+              "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
+              "fill-extrusion-opacity": 0.78,
+            },
+          },
+          beforeLabels,
+        );
+      }
+
+      // 3. Optional 3D H3 Hex Thermal Columns (when user selects "3D Hex" mode)
+      map.addLayer({
+        id: "thermal-hex-extrusion",
+        type: "fill-extrusion",
+        source: "thermal-hex-source",
+        layout: { visibility: "none" },
+        paint: {
+          "fill-extrusion-color": ["get", "color"],
+          "fill-extrusion-height": ["get", "height"],
+          "fill-extrusion-base": 0,
+          "fill-extrusion-opacity": 0.42,
+        },
+      });
+      map.addLayer({
+        id: "thermal-hex-outline",
+        type: "line",
+        source: "thermal-hex-source",
+        layout: { visibility: "none" },
+        paint: { "line-color": ["get", "color"], "line-width": 1.1, "line-opacity": 0.6 },
+      });
+
+      // 4. Baseline Shortest Path (dashed slate)
+      map.addLayer({
+        id: "baseline-routes-line",
+        type: "line",
+        source: "baseline-routes-source",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#CBD5E1",
+          "line-width": 3,
+          "line-dasharray": [2.2, 1.8],
+          "line-opacity": 0.88,
+        },
+      });
+
+      // 5. Optimal Multi-Vehicle Routes with soft glow + crisp casing
+      map.addLayer({
+        id: "optimal-routes-glow",
+        type: "line",
+        source: "optimal-routes-source",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": ["case", ["==", ["get", "active"], 1], 13, 6],
+          "line-opacity": ["case", ["==", ["get", "active"], 1], 0.22, 0.08],
+        },
+      });
+      map.addLayer({
+        id: "optimal-routes-casing",
+        type: "line",
+        source: "optimal-routes-source",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": "#09090B",
+          "line-width": ["case", ["==", ["get", "active"], 1], 8, 5],
+          "line-opacity": ["case", ["==", ["get", "active"], 1], 0.9, 0.45],
+        },
+      });
+      map.addLayer({
+        id: "optimal-routes-line",
+        type: "line",
+        source: "optimal-routes-source",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: {
+          "line-color": ["get", "color"],
+          "line-width": ["case", ["==", ["get", "active"], 1], 4.8, 2.5],
+          "line-opacity": ["case", ["==", ["get", "active"], 1], 1, 0.5],
+        },
+      });
+
+      // 6. Chargers
+      map.addLayer({
+        id: "chargers-circle",
+        type: "circle",
+        source: "chargers-source",
+        paint: {
+          "circle-radius": 5.5,
+          "circle-color": ["case", ["==", ["get", "throttled"], 1], "#F59E0B", "#E4E4E7"],
+          "circle-stroke-color": "#09090B",
+          "circle-stroke-width": 2,
+        },
+      });
+
+      // 7. Numbered Stops (turn green ✓ when completed; ⚡ for chargers)
+      map.addLayer({
+        id: "stops-circle",
+        type: "circle",
+        source: "stops-source",
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "kind"], "charger"], 11.5, 9.5],
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#09090B",
+          "circle-stroke-width": 2.2,
+          "circle-opacity": ["case", ["==", ["get", "done"], 1], 0.85, 1],
+        },
+      });
+      map.addLayer({
+        id: "stops-label",
+        type: "symbol",
+        source: "stops-source",
+        layout: {
+          "text-field": ["get", "seq"],
+          "text-size": 11,
+          "text-font": ["Noto Sans Regular"],
+          "text-allow-overlap": true,
+        },
+        paint: { "text-color": "#09090B" },
+      });
+
+      // 8. Live EV Fleet Markers + crisp labels
+      map.addLayer({
+        id: "ev-fleet-circle",
+        type: "circle",
+        source: "ev-fleet-source",
+        paint: {
+          "circle-radius": ["case", ["==", ["get", "selected"], 1], 11, 8.5],
+          "circle-color": ["get", "color"],
+          "circle-stroke-color": "#FFFFFF",
+          "circle-stroke-width": ["case", ["==", ["get", "selected"], 1], 3, 2],
+        },
+      });
+      map.addLayer({
+        id: "ev-fleet-label",
+        type: "symbol",
+        source: "ev-fleet-source",
+        layout: {
+          "text-field": ["get", "label"],
+          "text-size": 11,
+          "text-font": ["Noto Sans Regular"],
+          "text-offset": [0, -1.65],
+          "text-allow-overlap": true,
+        },
+        paint: {
+          "text-color": "#F4F4F5",
+          "text-halo-color": "#09090B",
+          "text-halo-width": 1.6,
+        },
+      });
+
+      // Interactive hover tooltips
+      map.on("mousemove", (e: MapMouseEvent) => {
+        const maxW = (containerRef.current?.clientWidth ?? 900) - 220;
+        const x = Math.min(e.point.x + 14, maxW);
+        const y = Math.max(12, e.point.y - 12);
+
+        const evHits = map.queryRenderedFeatures(e.point, { layers: ["ev-fleet-circle"] });
+        if (evHits.length > 0) {
+          setHoveredVehicleId(String(evHits[0].properties?.id ?? "") || null);
+          setTooltip(null);
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
+        setHoveredVehicleId(null);
+
+        const stopHits = map.queryRenderedFeatures(e.point, { layers: ["stops-circle"] });
+        if (stopHits.length > 0) {
+          const p = stopHits[0].properties ?? {};
+          const isCharger = p.kind === "charger";
+          setTooltip({
+            x,
+            y,
+            title: String(p.label ?? "Stop"),
+            accent: isCharger ? (Number(p.throttled) === 1 ? "#F59E0B" : "#10B981") : "#F4F4F5",
+            lines: isCharger
+              ? [`${p.power} kW · ${Number(p.throttled) === 1 ? "Throttled (>40°C)" : "Full speed"}`, `Ground: ${Number(p.temp).toFixed(1)}°C`]
+              : [`Road Surface: ${Number(p.temp).toFixed(1)}°C`, Number(p.done) === 1 ? "Delivered ✓" : "Pending delivery"],
+          });
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
+
+        const chgHits = map.queryRenderedFeatures(e.point, { layers: ["chargers-circle"] });
+        if (chgHits.length > 0) {
+          const p = chgHits[0].properties ?? {};
+          setTooltip({
+            x,
+            y,
+            title: String(p.title ?? "DCFC Station"),
+            accent: Number(p.throttled) === 1 ? "#F59E0B" : "#10B981",
+            lines: [`Rate: ${p.powerKw} kW (nom ${p.nominalKw} kW)`, `Ground: ${Number(p.temp).toFixed(1)}°C`],
+          });
+          map.getCanvas().style.cursor = "pointer";
+          return;
+        }
+
+        if (map.getLayer("thermal-hex-extrusion")) {
+          const hexHits = map.queryRenderedFeatures(e.point, { layers: ["thermal-hex-extrusion"] });
+          if (hexHits.length > 0) {
+            const p = hexHits[0].properties ?? {};
+            const avg = Number(p.avgTemp ?? 0);
+            setTooltip({
+              x,
+              y,
+              title: `H3 Cell ${String(p.hex ?? "").slice(-6).toUpperCase()}`,
+              accent: avg > 35 ? "#F59E0B" : "#10B981",
+              lines: [`Surface: ${avg.toFixed(1)}°C`, `Persistence: ${Number(p.persistenceHours ?? 0).toFixed(1)}h`],
+            });
+            map.getCanvas().style.cursor = addStopModeRef.current ? "crosshair" : "grab";
+            return;
+          }
+        }
+
+        setTooltip(null);
+        map.getCanvas().style.cursor = addStopModeRef.current ? "crosshair" : "grab";
+      });
+
+      map.on("click", "ev-fleet-circle", (e: MapLayerMouseEvent) => {
+        const id = String(e.features?.[0]?.properties?.id ?? "");
+        if (id) {
+          onSelectVehicleRef.current(id);
+          map.easeTo({ center: e.lngLat, duration: 500 });
+        }
+      });
+
+      map.on("click", (e: MapMouseEvent) => {
+        if (!addStopModeRef.current) return;
+        const evHits = map.queryRenderedFeatures(e.point, { layers: ["ev-fleet-circle"] });
+        if (evHits.length > 0) return;
+        onAddStopAtRef.current({
+          latitude: parseFloat(e.lngLat.lat.toFixed(6)),
+          longitude: parseFloat(e.lngLat.lng.toFixed(6)),
+        });
+      });
+
+      depotMarkerRef.current = new Marker({ element: buildDepotPin() })
+        .setLngLat([depot.longitude, depot.latitude])
+        .addTo(map);
+
+      syncSources();
     });
 
     mapRef.current = map;
 
     const ro = new ResizeObserver(() => {
-      if (mapRef.current) {
-        try {
-          mapRef.current.resize();
-        } catch {
-          // disposed
-        }
-      }
+      try { mapRef.current?.resize(); } catch { /* disposed */ }
     });
     ro.observe(containerRef.current);
 
-    const handleResize = () => {
-      if (mapRef.current) {
-        try {
-          mapRef.current.resize();
-        } catch {
-          // disposed
-        }
-      }
-    };
-    window.addEventListener("resize", handleResize);
-    const fleetMarkers = fleetMarkerRefs.current;
-
     return () => {
       ro.disconnect();
-      window.removeEventListener("resize", handleResize);
-      fleetMarkers.forEach((m) => m.remove());
-      fleetMarkers.clear();
-      originMarkerRef.current?.remove();
-      destMarkerRef.current?.remove();
-      originMarkerRef.current = null;
-      destMarkerRef.current = null;
-      overlayRef.current?.finalize();
-      overlayRef.current = null;
-      if (mapRef.current) {
-        mapRef.current.remove();
-        mapRef.current = null;
-        isMapLoaded.current = false;
-      }
+      depotMarkerRef.current?.remove();
+      depotMarkerRef.current = null;
+      mapRef.current?.remove();
+      mapRef.current = null;
+      isMapLoaded.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    syncDeckLayers();
-  }, [syncDeckLayers]);
-
-  useEffect(() => {
-    maybeFitBounds();
-  }, [maybeFitBounds]);
-
-  useEffect(() => {
-    renderODMarkers();
-  }, [renderODMarkers]);
-
-  useEffect(() => {
-    renderFleetMarkers();
-  }, [renderFleetMarkers]);
+  useEffect(() => { syncSources(); }, [syncSources]);
 
   const toggleCameraMode = () => {
     const map = mapRef.current;
     const next3D = !is3D;
     setIs3D(next3D);
-    if (map) {
-      map.easeTo({
-        pitch: next3D ? 50 : 0,
-        bearing: next3D ? -17 : 0,
-        duration: 650,
-      });
-    }
+    map?.easeTo({ pitch: next3D ? 52 : 0, bearing: next3D ? -18 : 0, duration: 650 });
   };
 
-  const activeVehicle = fleetVehicles.find(
-    (v) => v.id === (hoveredVehicleId ?? selectedVehicle),
-  );
+  const activeVehId = hoveredVehicleId ?? selectedVehicleId;
+  const activePlan = dispatchPlan?.vehicle_plans.find((p) => p.vehicle_id === activeVehId);
+  const activeState = activeVehId ? liveStates[activeVehId] : undefined;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#09090B]">
       <div
         ref={containerRef}
         style={{ width: "100%", height: "100%", position: "absolute", inset: 0 }}
-        className="cursor-crosshair"
       />
 
-      {/* ── Click-to-Route Hint Pill ───────────────────────────── */}
-      <div className="pointer-events-none absolute left-1/2 top-3 z-10 -translate-x-1/2">
-        <div
-          className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium shadow-lg backdrop-blur-sm ${clickStage === "awaiting-dest"
-            ? "border-emerald-500/40 bg-[#111114]/95 text-emerald-400"
-            : "border-white/[0.08] bg-[#111114]/90 text-[#A1A1AA]"
+      {/* Add-Stop Banner */}
+      {addStopMode && (
+        <div className="pointer-events-none absolute left-1/2 top-3 z-20 -translate-x-1/2">
+          <div className="flex items-center gap-2 rounded-full border border-emerald-500/60 bg-[#111114]/95 px-4 py-1.5 text-[12px] font-medium text-emerald-300 shadow-xl">
+            <Plus className="h-4 w-4" />
+            <span>Click anywhere on the map to place a new delivery stop</span>
+          </div>
+        </div>
+      )}
+
+      {/* Labeled Accessible Layer Bar (Top Right) */}
+      <div
+        role="toolbar"
+        aria-label="Map layer controls"
+        className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-col gap-1.5 rounded-xl border border-white/[0.12] bg-[#111114]/95 p-2 shadow-xl backdrop-blur-md"
+      >
+        {/* Thermal Layer Mode Segmented Control */}
+        <div className="flex rounded-lg border border-white/[0.08] bg-[#09090B] p-0.5 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={() => setThermalMode("heatmap")}
+            aria-pressed={thermalMode === "heatmap"}
+            className={`flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+              thermalMode === "heatmap" ? "bg-amber-500/20 text-amber-300" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
             }`}
-        >
-          <Crosshair className="h-3 w-3" />
-          <span>
-            {clickStage === "awaiting-dest"
-              ? "Click destination on map"
-              : "Click map to set route"}
-          </span>
+          >
+            <Flame className="h-3 w-3" />
+            <span>Heat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setThermalMode("hex3d")}
+            aria-pressed={thermalMode === "hex3d"}
+            className={`flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 transition-colors ${
+              thermalMode === "hex3d" ? "bg-amber-500/20 text-amber-300" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
+            }`}
+          >
+            <Hexagon className="h-3 w-3" />
+            <span>H3 3D</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setThermalMode("off")}
+            aria-pressed={thermalMode === "off"}
+            className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${
+              thermalMode === "off" ? "bg-white/[0.12] text-[#F4F4F5]" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
+            }`}
+          >
+            Off
+          </button>
+        </div>
+
+        {/* Toggle Chips with Clear Text Labels */}
+        <div className="grid grid-cols-2 gap-1 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={toggleCameraMode}
+            aria-pressed={is3D}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 transition-colors ${
+              is3D ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300" : "border-white/[0.08] bg-[#09090B] text-[#CBD5E1]"
+            }`}
+          >
+            <Box className="h-3.5 w-3.5" />
+            <span>{is3D ? "3D View" : "2D View"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowBuildings((v) => !v)}
+            aria-pressed={showBuildings}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 transition-colors ${
+              showBuildings ? "border-white/[0.2] bg-white/[0.08] text-[#F4F4F5]" : "border-white/[0.08] bg-[#09090B] text-[#A1A1AA]"
+            }`}
+          >
+            <Building2 className="h-3.5 w-3.5" />
+            <span>Buildings</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRoutes((v) => !v)}
+            aria-pressed={showRoutes}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 transition-colors ${
+              showRoutes ? "border-white/[0.2] bg-white/[0.08] text-emerald-300" : "border-white/[0.08] bg-[#09090B] text-[#A1A1AA]"
+            }`}
+          >
+            <RouteIcon className="h-3.5 w-3.5" />
+            <span>Routes</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowChargers((v) => !v)}
+            aria-pressed={showChargers}
+            className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1.5 transition-colors ${
+              showChargers ? "border-white/[0.2] bg-white/[0.08] text-[#F4F4F5]" : "border-white/[0.08] bg-[#09090B] text-[#A1A1AA]"
+            }`}
+          >
+            <BatteryCharging className="h-3.5 w-3.5" />
+            <span>Chargers</span>
+          </button>
         </div>
       </div>
 
-      {/* ── Compact Vertical Map Toolbar (Top Right) ───────────── */}
-      <div className="pointer-events-auto absolute right-3 top-3 z-10 flex flex-col overflow-hidden rounded-lg border border-white/[0.08] bg-[#111114]/95 shadow-lg backdrop-blur-sm">
-        <button
-          type="button"
-          onClick={toggleCameraMode}
-          title={is3D ? "Switch to 2D" : "Switch to 3D"}
-          className={`flex h-9 w-9 cursor-pointer items-center justify-center border-b border-white/[0.08] transition-colors ${is3D ? "bg-emerald-500/15 text-emerald-400" : "text-[#A1A1AA] hover:text-[#F4F4F5]"
-            }`}
-        >
-          <Box className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowThermalHexes((v) => !v)}
-          title="Toggle Thermal Hexes"
-          className={`flex h-9 w-9 cursor-pointer items-center justify-center border-b border-white/[0.08] transition-colors ${showThermalHexes
-            ? "bg-white/[0.07] text-[#F4F4F5]"
-            : "text-[#A1A1AA] hover:text-[#F4F4F5]"
-            }`}
-        >
-          <Layers className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowRoutes((v) => !v)}
-          title="Toggle Routes"
-          className={`flex h-9 w-9 cursor-pointer items-center justify-center border-b border-white/[0.08] transition-colors ${showRoutes
-            ? "bg-white/[0.07] text-emerald-400"
-            : "text-[#A1A1AA] hover:text-[#F4F4F5]"
-            }`}
-        >
-          <RouteIcon className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowChargers((v) => !v)}
-          title="Toggle Chargers"
-          className={`flex h-9 w-9 cursor-pointer items-center justify-center transition-colors ${showChargers
-            ? "bg-white/[0.07] text-[#F4F4F5]"
-            : "text-[#A1A1AA] hover:text-[#F4F4F5]"
-            }`}
-        >
-          <BatteryCharging className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* ── Active Vehicle Telemetry Card (Only on Hover/Select) ── */}
-      {activeVehicle && (
-        <div className="pointer-events-none absolute left-3 top-3 z-10 w-52 rounded-lg border border-white/[0.08] bg-[#111114]/95 px-3 py-2.5 shadow-lg backdrop-blur-sm">
+      {/* Selected Vehicle Spotlight Card (Top Left) */}
+      {activePlan && activeState && (
+        <div className="pointer-events-none absolute left-3 top-3 z-10 w-60 rounded-xl border border-white/[0.12] bg-[#111114]/95 px-3.5 py-3 shadow-xl backdrop-blur-md">
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[12px] font-semibold text-[#F4F4F5]">
-              {activeVehicle.label}
-            </span>
-            <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium uppercase text-[#A1A1AA]">
-              {activeVehicle.status}
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: activePlan.color }} />
+              <span className="font-mono text-[13px] font-semibold text-[#F4F4F5]">
+                {activePlan.label}
+              </span>
+            </div>
+            <span
+              className={`rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                activeState.phase === "charging"
+                  ? "bg-amber-500/20 text-amber-300"
+                  : activeState.phase === "completed"
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "bg-white/[0.08] text-[#CBD5E1]"
+              }`}
+            >
+              {activeState.phase}
             </span>
           </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[11px]">
+          <div className="mt-1 truncate text-[11px] text-[#CBD5E1]">
+            {activeState.activeStopLabel}
+          </div>
+          <div className="mt-2.5 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-2 font-mono text-[12px]">
             <div>
-              <div className="text-[9px] uppercase text-[#A1A1AA]">Temp</div>
-              <div className={activeVehicle.batteryTemp > 38 ? "text-amber-400" : "text-[#F4F4F5]"}>
-                {activeVehicle.batteryTemp.toFixed(1)}°
+              <div className="text-[10px] uppercase text-[#A1A1AA]">Pack</div>
+              <div className={activeState.packTemp > 38 ? "text-amber-400" : "text-[#F4F4F5]"}>
+                {activeState.packTemp.toFixed(1)}°
               </div>
             </div>
             <div>
-              <div className="text-[9px] uppercase text-[#A1A1AA]">SoC</div>
-              <div className="text-emerald-400">{activeVehicle.batterySoc.toFixed(0)}%</div>
+              <div className="text-[10px] uppercase text-[#A1A1AA]">SoC</div>
+              <div className="text-emerald-400">{activeState.soc.toFixed(0)}%</div>
             </div>
             <div>
-              <div className="text-[9px] uppercase text-[#A1A1AA]">HVAC</div>
-              <div className="text-[#F4F4F5]">{activeVehicle.hvacPowerKw.toFixed(1)}kW</div>
+              <div className="text-[10px] uppercase text-[#A1A1AA]">HVAC</div>
+              <div className="text-[#F4F4F5]">{activeState.hvacKw.toFixed(1)}kW</div>
             </div>
           </div>
         </div>
       )}
 
-      {/* ── Bottom-Left Temperature & Route Legend ─────────────── */}
-      <div className="pointer-events-none absolute bottom-3 left-3 z-10 w-60 rounded-lg border border-white/[0.08] bg-[#111114]/95 px-3 py-2.5 shadow-lg backdrop-blur-sm">
-        <div className="mb-1.5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-          <span>Surface Temp Scale</span>
-          <span className="font-mono">H3 R{H3_RESOLUTION}</span>
+      {/* Clean Bottom-Left Legend */}
+      {thermalMode !== "off" && (
+        <div className="pointer-events-none absolute bottom-4 left-3 z-10 w-44 rounded-xl border border-white/[0.1] bg-[#111114]/92 px-3 py-2 shadow-xl backdrop-blur-md">
+          <div className="mb-1 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-[#CBD5E1]">
+            <span>Surface Heat</span>
+            <span className="font-mono text-[#A1A1AA]">
+              {thermalMode === "heatmap" ? "Smooth" : `H3 R${H3_RESOLUTION}`}
+            </span>
+          </div>
+          <div
+            className="h-2 w-full rounded-sm"
+            style={{
+              background: "linear-gradient(90deg, #3b82f6 0%, #10b981 36%, #f59e0b 68%, #ef4444 100%)",
+            }}
+          />
+          <div className="mt-1 flex justify-between font-mono text-[10px] text-[#CBD5E1]">
+            <span>15°C</span>
+            <span>30°C</span>
+            <span className="text-amber-400">38°C</span>
+            <span className="text-red-400">45°C+</span>
+          </div>
         </div>
-        <div
-          className="h-2 w-full rounded-sm"
-          style={{
-            background:
-              "linear-gradient(90deg, #334155 0%, #3b82d2 25%, #10b981 52%, #f59e0b 72%, #ef4444 100%)",
-          }}
-        />
-        <div className="mt-1 flex justify-between font-mono text-[10px] text-[#A1A1AA]">
-          <span>10°C</span>
-          <span>25°C</span>
-          <span className="text-amber-400">35°C</span>
-          <span className="text-red-400">45°C+</span>
-        </div>
-        <div className="mt-2 flex items-center gap-3 border-t border-white/[0.08] pt-2 text-[10px] text-[#A1A1AA]">
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-[2px] w-4 border-t-2 border-dashed border-[#94A3B8]" />
-            Shortest
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block h-[3px] w-4 rounded-full bg-[#10B981]" />
-            Optimal
-          </span>
-        </div>
-      </div>
+      )}
 
-      {/* ── Hover Tooltip ──────────────────────────────────────── */}
+      {/* Hover Tooltip */}
       {tooltip && (
         <div
-          className="pointer-events-none absolute z-30 min-w-[180px] rounded-md border border-white/[0.12] bg-[#111114]/95 px-3 py-2 text-[11px] shadow-xl backdrop-blur-sm"
+          className="pointer-events-none absolute z-30 min-w-[185px] rounded-lg border border-white/[0.15] bg-[#111114]/95 px-3 py-2 text-[11px] shadow-2xl backdrop-blur-md"
           style={{ left: tooltip.x, top: tooltip.y }}
         >
           <div className="font-semibold" style={{ color: tooltip.accent }}>
             {tooltip.title}
           </div>
           {tooltip.lines.map((line, i) => (
-            <div key={i} className="font-mono text-[10px] text-[#F4F4F5]/90">
+            <div key={i} className="font-mono text-[11px] text-[#E4E4E7]">
               {line}
             </div>
           ))}

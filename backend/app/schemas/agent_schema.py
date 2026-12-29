@@ -64,3 +64,7 @@ class AgentChatResponse(BaseModel):
         default_factory=list,
         description="Audit trace of tools called during agent reasoning",
     )
+    workspace_actions: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Executable workspace actions returned for the live dispatch map and simulator",
+    )

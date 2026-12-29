@@ -14,18 +14,44 @@ import {
   Terminal,
 } from "lucide-react";
 import { dispatchAgent } from "@/lib/api";
-import type { Coordinate, AgentChatResponse, ToolExecutionLog } from "@/types";
+import type {
+  AgentChatResponse,
+  Coordinate,
+  ToolExecutionLog,
+  WorkspaceAction,
+} from "@/types";
 
 interface AgentChatProps {
   origin: Coordinate;
   destination: Coordinate;
+  onExecuteActions?: (actions: WorkspaceAction[]) => void;
 }
 
 interface ChatMessage {
   role: "user" | "agent" | "system";
   text: string;
   logs?: ToolExecutionLog[];
+  actions?: WorkspaceAction[];
   timestamp: string;
+}
+
+function actionLabel(a: WorkspaceAction): string {
+  switch (a.type) {
+    case "set_heatwave":
+      return a.enabled ? "Heatwave 44°C enabled" : "Live Weather enabled";
+    case "set_city":
+      return `Switched to ${a.city}`;
+    case "reoptimize":
+      return "Fleet re-optimized";
+    case "select_vehicle":
+      return `Focused ${a.vehicle_id?.toUpperCase()}`;
+    case "sim_control":
+      return `Simulation: ${a.action}${a.speed ? ` (${a.speed}x)` : ""}`;
+    case "set_thermal_mode":
+      return `Layer: ${a.mode}`;
+    default:
+      return a.type;
+  }
 }
 
 const QUICK_SCENARIOS = [
@@ -54,7 +80,11 @@ function nowTimestamp(): string {
   return `${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
 }
 
-export default function AgentChat({ origin, destination }: AgentChatProps) {
+export default function AgentChat({
+  origin,
+  destination,
+  onExecuteActions,
+}: AgentChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "system",
@@ -83,12 +113,17 @@ export default function AgentChat({ origin, destination }: AgentChatProps) {
           origin,
           destination,
         });
+        const actions = res.workspace_actions ?? [];
+        if (actions.length > 0 && onExecuteActions) {
+          onExecuteActions(actions);
+        }
         setMessages((prev) => [
           ...prev,
           {
             role: "agent",
             text: res.response_text,
             logs: res.tool_logs,
+            actions,
             timestamp: nowTimestamp(),
           },
         ]);
@@ -102,7 +137,7 @@ export default function AgentChat({ origin, destination }: AgentChatProps) {
         setLoading(false);
       }
     },
-    [loading, origin, destination],
+    [loading, origin, destination, onExecuteActions],
   );
 
   return (
@@ -195,6 +230,18 @@ export default function AgentChat({ origin, destination }: AgentChatProps) {
                     {msg.text}
                   </ReactMarkdown>
                 </div>
+                {msg.actions && msg.actions.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {msg.actions.map((act, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] text-emerald-300"
+                      >
+                        ✓ {actionLabel(act)}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {msg.logs && msg.logs.length > 0 && <ToolLogAccordion logs={msg.logs} />}
               </div>
             )}

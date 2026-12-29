@@ -79,13 +79,15 @@ export default function TelemetryPanel({
   const stressReduction = routeData?.degradation_reduction_percent ?? 0;
   const highStress = maxSurfaceTemp > 35;
 
-  const chartData: ForecastChartDatum[] = (forecast?.forecast ?? []).map((pt) => {
-    const offset = heatwaveReplay ? Math.max(0, 44 - pt.p50) * 0.65 : 0;
+  const chartData: ForecastChartDatum[] = (forecast?.forecast ?? []).map((pt, idx, arr) => {
+    // In Heatwave Replay, align forecast median curve with the 44°C summer replay peak
+    const rawMax = Math.max(...arr.map((a) => a.p50));
+    const offset = heatwaveReplay ? Math.max(0, 44.0 - rawMax) : 0;
     const p10 = parseFloat((pt.p10 + offset).toFixed(1));
     const p50 = parseFloat((pt.p50 + offset).toFixed(1));
     const p90 = parseFloat((pt.p90 + offset).toFixed(1));
     return {
-      hour: pt.hour,
+      hour: pt.hour || `+${idx + 1}h`,
       p10,
       p50,
       band: parseFloat(Math.max(0, p90 - p10).toFixed(1)),
@@ -93,8 +95,13 @@ export default function TelemetryPanel({
     };
   });
 
+  const chartMin =
+    chartData.length > 0 ? Math.floor(Math.min(...chartData.map((d) => d.p10)) - 2) : 0;
+  const chartMax =
+    chartData.length > 0 ? Math.ceil(Math.max(...chartData.map((d) => d.p90)) + 2) : 50;
+
   return (
-    <aside className="flex h-full w-[340px] shrink-0 flex-col gap-4 overflow-y-auto border-r border-white/[0.08] bg-[#111114] p-4 pb-16 text-[#F4F4F5]">
+    <aside className="flex h-full w-[340px] shrink-0 flex-col gap-3 overflow-y-auto border-r border-white/[0.08] bg-[#111114] p-3.5 pb-20 text-[#F4F4F5]">
       {/* Section: KPI Metrics */}
       <div>
         <div className="mb-2 flex items-center justify-between">
@@ -203,7 +210,7 @@ export default function TelemetryPanel({
             12h Forecast
           </span>
           <span className="font-mono text-[10px] text-[#A1A1AA]">
-            {forecast?.model ?? "chronos-2"} · p10–p90
+            {heatwaveReplay ? "44°C replay · p10–p90" : `${forecast?.forecast_source ?? "SIM"} · p10–p90`}
           </span>
         </div>
 
@@ -215,7 +222,7 @@ export default function TelemetryPanel({
         ) : chartData.length > 0 ? (
           <div className="h-36 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData} margin={{ top: 6, right: 6, left: -24, bottom: 0 }}>
+              <AreaChart data={chartData} margin={{ top: 6, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                 <XAxis
                   dataKey="hour"
@@ -225,10 +232,12 @@ export default function TelemetryPanel({
                   interval={2}
                 />
                 <YAxis
+                  width={34}
                   tick={{ fill: "#A1A1AA", fontSize: 10 }}
                   axisLine={false}
                   tickLine={false}
-                  domain={["dataMin - 2", "dataMax + 2"]}
+                  tickFormatter={(v: number) => `${Math.round(v)}°`}
+                  domain={[chartMin, chartMax]}
                 />
                 <Tooltip
                   contentStyle={{
@@ -323,6 +332,9 @@ export default function TelemetryPanel({
                 {Math.round(routeData.time_difference_seconds)}s
               </span>
             </div>
+            <p className="border-t border-white/[0.06] pt-2 font-sans text-[11px] leading-relaxed text-[#A1A1AA]">
+              {routeData.recommendation}
+            </p>
           </div>
         ) : (
           <div className="text-[11px] text-[#A1A1AA]">Calculating routes…</div>

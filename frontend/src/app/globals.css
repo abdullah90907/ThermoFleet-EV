@@ -255,13 +255,52 @@ input[type="range"].neon-slider::-moz-range-thumb {
   cursor: grab;
 }
 
-/* ── MapLibre GL Overrides ────────────────────────────────────── */
+/* ── MapLibre GL Overrides (Matte Dark Theme) ─────────────────── */
 .maplibregl-map {
   font-family: "Inter", sans-serif;
 }
 
 .maplibregl-ctrl-bottom-left {
   display: none;
+}
+
+.maplibregl-ctrl-group {
+  background: rgba(17, 17, 20, 0.94) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  border-radius: 8px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5) !important;
+  overflow: hidden;
+}
+
+.maplibregl-ctrl-group button {
+  background-color: transparent !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.maplibregl-ctrl-group button:hover {
+  background-color: rgba(255, 255, 255, 0.08) !important;
+}
+
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  filter: invert(0.88);
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(17, 17, 20, 0.82) !important;
+  color: #a1a1aa !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  border-radius: 6px !important;
+  font-size: 10px !important;
+  backdrop-filter: blur(8px);
+}
+
+.maplibregl-ctrl-attrib a {
+  color: #d4d4d8 !important;
+}
+
+.maplibregl-ctrl-attrib-button {
+  background-color: rgba(17, 17, 20, 0.9) !important;
+  filter: invert(0.85);
 }
 
 .maplibregl-popup-content {

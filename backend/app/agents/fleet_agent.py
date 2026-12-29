@@ -50,6 +50,47 @@ Always invoke appropriate tools before answering and provide an actionable, conc
 """
 
 
+def _infer_workspace_actions(query: str) -> List[Dict[str, Any]]:
+    """Derive safe, validated frontend workspace actions from the dispatcher's query."""
+    q = query.lower()
+    actions: List[Dict[str, Any]] = []
+
+    if any(k in q for k in ("heatwave", "summer", "extreme heat", "44c", "44°c", "45c", "45°c")):
+        actions.append({"type": "set_heatwave", "enabled": True})
+    elif any(k in q for k in ("live weather", "real weather", "normal weather", "disable replay")):
+        actions.append({"type": "set_heatwave", "enabled": False})
+
+    for city_key, city_label in (
+        ("tempe", "Tempe, AZ"),
+        ("scottsdale", "Scottsdale, AZ"),
+        ("phoenix", "Phoenix, AZ"),
+    ):
+        if city_key in q and any(w in q for w in ("switch", "city", "move", "go to", "show", "dispatch")):
+            actions.append({"type": "set_city", "city": city_label})
+            break
+
+    if any(k in q for k in ("hex", "h3", "3d hex")):
+        actions.append({"type": "set_thermal_mode", "mode": "hex3d"})
+    elif "heatmap" in q:
+        actions.append({"type": "set_thermal_mode", "mode": "heatmap"})
+
+    veh_match = re.search(r"\bev[-\s]?(40[1-3])\b", q)
+    if veh_match:
+        actions.append({"type": "select_vehicle", "vehicle_id": f"ev-{veh_match.group(1)}"})
+
+    if any(k in q for k in ("reroute", "re-route", "optimize", "reoptimize", "dispatch", "plan")):
+        actions.append({"type": "reoptimize"})
+
+    if any(k in q for k in ("play", "start sim", "run sim", "simulate")):
+        actions.append({"type": "sim_control", "action": "play", "speed": 15})
+    elif "pause" in q:
+        actions.append({"type": "sim_control", "action": "pause"})
+    elif "reset sim" in q:
+        actions.append({"type": "sim_control", "action": "reset"})
+
+    return actions
+
+
 def _extract_recommendation_from_logs(
     tool_logs: List[ToolExecutionLog],
     fallback_summary: str,
@@ -273,6 +314,7 @@ class FleetAgent:
             response_text=response_text,
             recommendation=recommendation,
             tool_logs=tool_logs,
+            workspace_actions=_infer_workspace_actions(query),
         )
 
     def _invoke_react_agent(
@@ -322,6 +364,7 @@ class FleetAgent:
             response_text=response_text or "Dispatch analysis completed.",
             recommendation=recommendation,
             tool_logs=tool_logs,
+            workspace_actions=_infer_workspace_actions(query),
         )
 
     def run_dispatch(

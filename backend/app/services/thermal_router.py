@@ -353,16 +353,29 @@ class ThermalRouter:
             cool_summary.total_time_seconds - fastest_summary.total_time_seconds, 1
         )
 
-        if net_energy_saved > 0.01 or degradation_reduction_percent > 15.0:
+        temp_drop = round(
+            fastest_summary.average_temperature_c - cool_summary.average_temperature_c, 2
+        )
+        if (
+            net_energy_saved > 0.01
+            or degradation_reduction_percent > 15.0
+            or (fastest_summary.average_temperature_c >= 38.0 and temp_drop >= 0.4)
+        ):
             recommendation = (
-                f"RECOMMENDED: Take the Cool Route. Net energy saved: {net_energy_saved} kWh "
-                f"(traction + HVAC on {vehicle_battery_kwh:.0f} kWh pack), reducing battery thermal "
-                f"stress by {degradation_reduction_percent}% with a time delta of {time_diff:+.0f}s."
+                f"RECOMMENDED: Take the Cool Route ({cool_summary.average_temperature_c:.1f}°C avg, "
+                f"-{max(0.0, temp_drop):.1f}°C vs shortest). Cuts battery thermal stress by "
+                f"{degradation_reduction_percent}% (net energy delta {net_energy_saved} kWh, "
+                f"time {time_diff:+.0f}s)."
+            )
+        elif fastest_summary.average_temperature_c >= 38.0:
+            recommendation = (
+                f"HEAT CAUTION: All corridors exceed 38°C (avg {fastest_summary.average_temperature_c:.1f}°C). "
+                f"Pre-cool battery pack and monitor HVAC draw."
             )
         else:
             recommendation = (
-                f"Fastest Route is thermally acceptable (average {fastest_summary.average_temperature_c}°C). "
-                f"Net energy delta on alternate paths is {net_energy_saved} kWh."
+                f"Fastest Route is thermally nominal (average {fastest_summary.average_temperature_c:.1f}°C). "
+                f"No significant thermal advantage on alternate paths."
             )
 
         return RouteComparisonResponse(

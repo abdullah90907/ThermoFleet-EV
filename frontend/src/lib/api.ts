@@ -25,6 +25,8 @@ import type {
   ThermalGridResponse,
   ThermalForecastResponse,
   RouteComparisonResponse,
+  DispatchOptimizeRequest,
+  DispatchOptimizeResponse,
   AgentChatRequest,
   AgentChatResponse,
   Coordinate,
@@ -99,6 +101,15 @@ export async function chatAgent(
   payload: AgentChatRequest,
 ): Promise<AgentChatResponse> {
   return request("/api/v1/agent/chat", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function optimizeDispatch(
+  payload: DispatchOptimizeRequest,
+): Promise<DispatchOptimizeResponse> {
+  return request("/api/v1/dispatch/optimize", {
     method: "POST",
     body: JSON.stringify(payload),
   });
