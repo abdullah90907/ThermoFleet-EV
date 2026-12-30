@@ -1,0 +1,40 @@
+# Dependencies & build artifacts
+node_modules
+**/node_modules
+.next
+**/.next
+out
+**/out
+*.tsbuildinfo
+
+# Python environments & bytecode
+venv
+.venv
+**/venv
+**/.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+*.pyo
+.pytest_cache
+**/.pytest_cache
+
+# Environment & secrets (keep .env.local out so NEXT_PUBLIC_API_URL="" takes effect)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!.env.local.example
+
+# Caches & logs
+cache
+**/cache
+backend/cache
+*.log
+.DS_Store
+
+# Version control & tests
+.git
+.github
+backend/tests
