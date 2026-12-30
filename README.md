@@ -1,328 +1,206 @@
 <p align="center">
-  <strong>⚡🌡️ ThermoFleet EV</strong>
+  <strong>⚡ ThermoFleet EV</strong>
 </p>
 
 <p align="center">
-  <em>Enterprise Microclimate Navigation & Electrothermal Fleet Dispatch Engine</em>
+  <em>Microclimate-Aware EV Fleet Routing, Battery Thermal Simulation & Autonomous AI Dispatch</em>
 </p>
 
 <p align="center">
-  <img alt="Python" src="https://img.shields.io/badge/Python-3.11+-3776ab?style=flat-square&logo=python&logoColor=white" />
-  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.110+-009688?style=flat-square&logo=fastapi&logoColor=white" />
-  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15+-000000?style=flat-square&logo=next.js&logoColor=white" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.x-3178c6?style=flat-square&logo=typescript&logoColor=white" />
-  <img alt="OSMnx" src="https://img.shields.io/badge/OSMnx-2.x-orange?style=flat-square" />
-  <img alt="FortyGuard" src="https://img.shields.io/badge/FortyGuard-API-06b6d4?style=flat-square" />
-  <img alt="LangChain" src="https://img.shields.io/badge/LangChain-Agents-1c3c3c?style=flat-square" />
-  <img alt="License" src="https://img.shields.io/badge/License-MIT-green?style=flat-square" />
+  <a href="https://thermofleet-ev-production.up.railway.app/"><img alt="Live Demo" src="https://img.shields.io/badge/Live%20Demo-Railway-10B981?style=flat-square&logo=railway&logoColor=white" /></a>
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" />
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.141-009688?style=flat-square&logo=fastapi&logoColor=white" />
+  <img alt="Next.js" src="https://img.shields.io/badge/Next.js-16.3-000000?style=flat-square&logo=next.js&logoColor=white" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white" />
+  <img alt="MapLibre GL" src="https://img.shields.io/badge/MapLibre%20GL-6.6-396CB2?style=flat-square" />
+  <img alt="OSMnx" src="https://img.shields.io/badge/OSMnx-2.1-F97316?style=flat-square" />
+  <img alt="LangGraph" src="https://img.shields.io/badge/LangGraph-1.2-1C3C3C?style=flat-square" />
 </p>
 
 <p align="center">
-  <a href="https://abdullah-siddique-dev.netlify.app/">Portfolio</a> ·
-  <a href="https://github.com/abdullah90907/ThermoFleet-EV">GitHub</a> ·
-  <a href="https://www.linkedin.com/in/mr-abdullah-siddique/">LinkedIn</a>
+  <a href="https://thermofleet-ev-production.up.railway.app/"><strong>🚀 Live App</strong></a> ·
+  <a href="https://abdullahsiddique.cv/"><strong>🌐 Portfolio</strong></a> ·
+  <a href="https://github.com/abdullah90907"><strong>💻 GitHub</strong></a> ·
+  <a href="https://www.linkedin.com/in/mr-abdullah-siddique/"><strong>🔗 LinkedIn</strong></a>
 </p>
 
 ---
 
-## Executive Summary
+## Overview
 
-**ThermoFleet EV** is a full-stack, AI-powered microclimate navigation platform that fuses **FortyGuard's 20-meter ground-temperature intelligence** with graph-based electrothermal routing to protect EV batteries, optimize HVAC energy consumption, and safeguard drivers operating in extreme urban heat corridors.
+**ThermoFleet EV** is a full-stack geospatial fleet operations workspace that combines **live Open-Meteo weather telemetry**, **OSMnx street-network routing**, **multi-stop EV dispatch with discrete battery pack thermal ODE modeling**, **interactive 3D MapLibre GL visualization**, and a **LangChain / LangGraph autonomous dispatch agent**.
 
-### The Problem: Invisible Microclimate Risks
+It ships as a **single-container Railway production deployment** serving both the Next.js 16 standalone frontend and the FastAPI backend behind one public domain with zero CORS friction.
 
-Traditional weather services report ambient air temperature at 2 meters above rooftop level (WMO standard). On a 40°C Phoenix afternoon, asphalt surface temperatures routinely exceed **65°C**. This thermodynamic gap creates invisible hazards:
-
-| Layer | Measurement | Typical Phoenix Value |
-|:------|:------------|:----------------------|
-| Macro Weather (Rooftop 2m) | Ambient air | 40°C |
-| FortyGuard Ground Surface | Asphalt / concrete | 55–68°C |
-| EV Battery Pack Proximity | Under-chassis radiant heat | 48–58°C |
-
-**Consequences for EV fleets:**
-- **Battery thermal degradation** accelerates exponentially above 40°C surface exposure, reducing pack lifespan by 12–18% annually
-- **Auxiliary HVAC cooling** draws 3–5 kW continuously, consuming 8–15% of usable range
-- **Driver occupational heat strain** triggers mandatory OSHA rest protocols above cumulative exposure thresholds
-
-ThermoFleet EV solves this by routing fleets through thermally optimized corridors using real-time FortyGuard ground-temperature data.
+- **Live Deployment:** [https://thermofleet-ev-production.up.railway.app/](https://thermofleet-ev-production.up.railway.app/)
+- **Cities Included:** Phoenix, AZ · Tempe, AZ · Scottsdale, AZ *(plus click-to-add custom delivery stops on the map)*
+- **Operating Modes:** `Live Weather` (real Open-Meteo feed) and `Heatwave Replay (44°C)` (36.0–47.5°C summer stress test)
 
 ---
 
-## System Architecture
+## Screenshots
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                     THERMOFLEET EV ARCHITECTURE                     │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  ┌──────────────┐    ┌──────────────────────────────────────────┐   │
-│  │   FRONTEND    │    │              BACKEND (FastAPI)           │   │
-│  │  (Next.js)    │    │                                          │   │
-│  │               │    │  ┌────────────────────────────────────┐  │   │
-│  │  MapLibre GL  │◄──►│  │  /api/v1/health                   │  │   │
-│  │  Thermal Grid │    │  │  /api/v1/thermal/test-grid         │  │   │
-│  │  Route Viz    │    │  │  /api/v1/route/calculate           │  │   │
-│  │  Telemetry    │    │  │  /api/v1/agent/dispatch            │  │   │
-│  │  Agent Chat   │    │  │  /api/v1/agent/chat                │  │   │
-│  │               │    │  └──────────┬─────────────────────────┘  │   │
-│  └──────────────┘    │             │                             │   │
-│                       │  ┌──────────▼─────────────────────────┐  │   │
-│                       │  │         SERVICE LAYER               │  │   │
-│                       │  │                                     │  │   │
-│                       │  │  GraphEngine ─── OSMnx/NetworkX    │  │   │
-│                       │  │  SpatialMatcher ── SciPy KD-Tree   │  │   │
-│                       │  │  ThermalRouter ── Cost Optimization │  │   │
-│                       │  │  FleetAgent ──── LangChain Tools   │  │   │
-│                       │  └──────────┬─────────────────────────┘  │   │
-│                       │             │                             │   │
-│                       │  ┌──────────▼─────────────────────────┐  │   │
-│                       │  │      FortyGuard Client (aiohttp)   │  │   │
-│                       │  │  ┌─────────┐ ┌────────┐ ┌───────┐ │  │   │
-│                       │  │  │Snapshot │ │Persist │ │Exceed │ │  │   │
-│                       │  │  │  Grid   │ │ Hours  │ │ Flag  │ │  │   │
-│                       │  │  └─────────┘ └────────┘ └───────┘ │  │   │
-│                       │  └────────────────────────────────────┘  │   │
-│                       └──────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────────┘
-```
+*(Captured directly from the live production deployment at [thermofleet-ev-production.up.railway.app](https://thermofleet-ev-production.up.railway.app/))*
+
+### 1. Multi-Stop Dispatch Workspace (Plan View + Smooth Heatmap + 3D Buildings)
+![ThermoFleet EV Dispatch Workspace](docs/screenshots/01-dispatch-workspace.png)
+*Docked matte-dark sidebar displaying peak road heat, thermal stress delta, per-vehicle stop manifests with auto-inserted DCFC charge stops, live simulation playback dock (`SimDock`), OpenFreeMap 3D buildings, smooth ground heatmap, and emerald thermal-optimal vs. dashed baseline routing.*
+
+### 2. Extruded H3 3D Thermal Hexes + Telemetry Charts (Battery ODE & 12h Forecast)
+![ThermoFleet EV H3 3D Hexes and Charts](docs/screenshots/02-h3-3d-charts.png)
+*Resolution-9 extruded H3 hexagons rendered natively in MapLibre GL (`single WebGL context` — zero parallax drift), paired with the discrete battery pack thermal ODE curve (`Optimal vs Base`), traction/HVAC kWh breakdown, OSHA extreme-heat driver alert, and 12-hour probabilistic temperature forecast (`p10–p90` band).*
+
+### 3. Fleet Pack Controls + AI Dispatch Agent Drawer
+![ThermoFleet EV Fleet Settings and Dispatch Agent](docs/screenshots/03-ai-agent.png)
+*Per-vehicle pack configuration sliders (`Battery Capacity`, `Starting SoC`, `Max Pack Temp Limit`) with live re-optimization, alongside the LangGraph-powered Dispatch Agent drawer featuring quick prompts, Markdown responses, and structured `workspace_actions` that control the map and simulation directly.*
 
 ---
 
-## FortyGuard Temperature API Integration
+## Technical Architecture
 
-ThermoFleet EV consumes three critical FortyGuard analysis layers:
+ThermoFleet EV runs both tiers inside **one multi-stage Docker container** on Railway: Next.js handles public traffic on `0.0.0.0:$PORT` and proxies `/api/:path*` internally to FastAPI running on `127.0.0.1:8000`.
 
-### 1. Snapshot Ground Temperature Grid
-- **Resolution**: 20-meter spatial cells across the urban bounding box
-- **Range**: 32.0°C – 48.0°C realistic surface temperatures
-- **Visualization**: GeoJSON polygon grid with heat-gradient coloring
+```mermaid
+flowchart LR
+  User["Browser Client (MapLibre GL v6 + React 19)"] -->|"HTTPS / same-origin"| Next["Next.js 16 Standalone (0.0.0.0:$PORT)"]
 
-### 2. Thermal Persistence Analysis
-- **Metric**: Consecutive hours a cell has maintained temperature above a critical baseline
-- **Application**: Identifies chronic heat corridors vs transient thermal events
+  subgraph Container["Single Railway Container (start.sh supervisor)"]
+    Next -->|"rewrite /api/:path* (proxyTimeout: 180s)"| API["FastAPI + Uvicorn (127.0.0.1:8000)"]
 
-### 3. Exceedance Flagging
-- **Threshold**: Cells exceeding 40°C ground surface temperature
-- **Application**: Binary routing constraint for battery-sensitive segments
+    API --> OM["OpenMeteoClient (TTL cache + 16x16 grid)"]
+    API --> GE["GraphEngine (OSMnx + disk/mem cache)"]
+    API --> SM["SpatialMatcher (SciPy KD-Tree)"]
+    API --> TR["ThermalRouter (per-request weights)"]
+    API --> FD["FleetDispatcher (clustering + 2-opt + ODE)"]
+    API --> TF["ThermalForecaster (Chronos-2 / quantile fallback)"]
+    API --> FA["FleetAgent (LangChain create_agent + InMemorySaver)"]
+  end
+
+  User -->|"Vector tiles & 3D buildings"| OFM["OpenFreeMap (tiles.openfreemap.org)"]
+  OM -->|"Past 48h + 24h forecast"| OMAPI["Open-Meteo API"]
+  GE -->|"Street networks"| OSM["OpenStreetMap / Overpass"]
+  FA -->|"LLM tool calling"| GROQ["Groq API (llama-3.3-70b-versatile)"]
+  FA -->|"DCFC station lookup"| OCM["Open Charge Map API (Phoenix fallback)"]
+```
+
+### Single-Service Railway Process Architecture
+- **[Dockerfile](Dockerfile)** *(repo root, multi-stage)*:
+  - **Stage 1 (`node:22-bookworm-slim`)**: Runs `npm ci` and `npm run build` with `ENV NEXT_PUBLIC_API_URL=""` (`output: "standalone"`).
+  - **Stage 2 (`python:3.12-slim-bookworm`)**: Installs `libstdc++6` for the copied `node` binary, installs `backend/requirements.txt`, copies `backend/app`, `/usr/local/bin/node`, `.next/standalone`, `.next/static`, `public/` *(including vendored `public/maplibre/` workers)*, and `start.sh`.
+- **[start.sh](start.sh)**: Supervises `uvicorn app.main:app --host 127.0.0.1 --port 8000` and `HOSTNAME=0.0.0.0 PORT=${PORT:-8080} node server.js`. Uses `wait -n` and `trap cleanup EXIT INT TERM` so if either process exits, the container exits cleanly and Railway restarts it.
+- **[frontend/next.config.ts](frontend/next.config.ts)**: Configures `output: "standalone"`, `experimental.proxyTimeout: 180000`, and `/api/:path*` → `http://127.0.0.1:8000/api/:path*`.
+- **[frontend/src/lib/api.ts](frontend/src/lib/api.ts)**: Uses nullish coalescing (`??`) so `""` enables same-origin requests in production while unset local dev still targets `http://localhost:8000`.
+- **[.dockerignore](.dockerignore)**: Excludes `.env*` *(preventing local `frontend/.env.local` from overriding `NEXT_PUBLIC_API_URL=""` during image builds)*, `node_modules`, `.next`, `venv`, caches, and `.git`.
 
 ---
 
-## Electrothermal Graph Routing
+## Core Engineering Modules & Methodology
 
-### Mathematical Cost Function
+### 1. Microclimate Grid (`backend/app/clients/open_meteo_client.py`)
+- Fetches live + past 48h + 24h forecast hourly weather (`temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, `shortwave_radiation`) from Open-Meteo with a **5-minute TTL cache**.
+- Builds a `16 × 16` (**256-cell**) spatial grid combining live ambient temperature, solar surface offset (`shortwave_radiation × 0.008`), wind cooling (`min(2.0, wind_speed × 0.05)`), and a deterministic urban core/corridor/shaded-pocket gradient so routing always has realistic corridor gradients.
+- When `heatwave_replay=true`, the backend scales cells via `scale_cells_for_heatwave(cells, 36.0, 47.5)` **before** edge matching and Dijkstra routing so sidebar KPIs, route deltas, and thermal layers stay 100% consistent.
 
-For every road segment *e* in the street graph, the electrothermal traversal cost is:
+### 2. Non-Mutating Spatial Matching & Electrothermal Routing (`spatial_matcher.py`, `thermal_router.py`)
+- **Non-mutating design:** Cached `MultiDiGraph` instances from `GraphEngine` are never mutated in place; `spatial_matcher.match_temperatures_to_edges()` returns a per-request telemetry dict via **SciPy KD-Tree**, and `thermal_router` evaluates per-request edge weight callables.
+- **Electrothermal edge cost:**
 
-```
-W_e = t_e × (1 + α × max(0, T_e − T_threshold)^β)
-```
+  $$W_e = t_e \cdot \left(1 + \alpha \cdot \max(0, T_e - T_{\text{threshold}})^\beta\right)$$
 
-Where:
-| Symbol | Description | Default |
-|:-------|:------------|:--------|
-| `t_e` | Baseline travel time (seconds) | from OSMnx |
-| `T_e` | FortyGuard ground surface temperature (°C) | matched via KD-Tree |
-| `T_threshold` | Thermal penalty activation threshold | 35.0°C |
-| `α` | Thermal sensitivity coefficient | 0.05 |
-| `β` | Non-linear heat stress exponent | 1.5 |
+  with defaults `α = 0.05`, `β = 2.0`, and `T_threshold = 35.0°C` (or user-supplied threshold).
+- **Offloaded execution:** Blocking OSMnx, NetworkX, KD-Tree, dispatch optimization, and agent calls execute via `asyncio.to_thread()` inside FastAPI so the event loop stays responsive.
 
-### Auxiliary HVAC Battery Cooling Model
+### 3. Multi-Stop Fleet Dispatcher & Battery Thermal ODE (`fleet_dispatcher.py`)
+- **Angular clustering** assigns delivery stops across EV vans (`EV-401`, `EV-402`, `EV-403`).
+- **2-opt tour ordering** orders each vehicle's delivery stops before querying **leg-by-leg real street routing** on the OSMnx graph (`dist_radius` clamped to `3000–3800 m` for predictable cold-load latency).
+- **DC fast-charger insertion & thermal throttling:** Evaluates charging at nearby stations (`150 kW` nominal, automatically throttled to **`50 kW`** when ground surface temperature exceeds **`40°C`**).
+- **Discrete battery pack thermal ODE (`_step_battery_ode`):** Tracks pack temperature evolution along both optimal and shortest-path baselines, reporting traction kWh, HVAC kWh, SoC trajectory, peak pack °C, and OSHA heat-strain alerts.
 
-```
-E_cooling = (time_in_heat_seconds / 3600) × 3.5 kW
-```
+### 4. Probabilistic 12-Hour Forecasting (`thermal_forecaster.py`)
+- Lazy-loads **`amazon/chronos-2`** on CPU when `chronos-forecasting` is installed (`backend/requirements-ml.txt`).
+- To keep Railway container images small and builds fast (avoiding ~2.5 GB of PyTorch/HuggingFace dependencies in the default image), `chronos-forecasting>=2.0` is separated into `backend/requirements-ml.txt`. Without it, the service automatically returns a **deterministic diurnal quantile fallback** (`p10`, `p50`, `p90`) clearly labeled `forecast_source: "FALLBACK"`.
 
-The 3.5 kW draw represents the auxiliary thermal management system operating at full capacity to maintain battery pack temperature below degradation thresholds.
+### 5. Autonomous AI Dispatch Agent (`fleet_agent.py`, `agent_tools.py`)
+- Built with **LangChain v1 `create_agent`** + **LangGraph `InMemorySaver`** (`thread_id` mapped from `conversation_id` for multi-turn memory) using Groq **`llama-3.3-70b-versatile`**.
+- Binds three structured tools:
+  - `analyze_route_thermal_risk`
+  - `evaluate_depot_charging_safety` *(Open Charge Map API lookup with cached Phoenix DCFC fallback)*
+  - `check_driver_heat_strain`
+- Returns both Markdown reasoning and structured **`workspace_actions`** (`set_city`, `set_heatwave`, `select_vehicle`, `reoptimize`, `sim_control`) that drive the map and playback dock directly from chat.
+- Falls back cleanly to deterministic tool execution (`agent_source: "FALLBACK"`) when `GROQ_API_KEY` is unset or unreachable.
 
----
-
-## LangChain Autonomous Dispatch Agent
-
-The AI dispatch agent binds three structured tools:
-
-| Tool | Purpose |
-|:-----|:--------|
-| `analyze_route_thermal_risk` | Compares fastest vs cool route energy, temperature, and degradation metrics |
-| `evaluate_depot_charging_safety` | Assesses DC fast charging thermal safety (150 kW vs 50 kW throttling) |
-| `check_driver_heat_strain` | Computes occupational heat index and mandates OSHA rest protocols |
-
-The agent includes a **zero-downtime heuristic fallback** that executes tools deterministically when OpenAI API keys are unset, ensuring full functionality during demos and testing.
-
----
-
-## Project Structure
-
-```
-ThermoFleet-EV/
-├── backend/
-│   ├── app/
-│   │   ├── __init__.py
-│   │   ├── main.py               # FastAPI app, CORS, 5 endpoints
-│   │   ├── config.py             # Pydantic BaseSettings
-│   │   ├── schemas/
-│   │   │   ├── thermal_schema.py # ThermalCell, ThermalGridRequest/Response
-│   │   │   ├── task_schema.py    # Async task polling schemas
-│   │   │   ├── route_schema.py   # Coordinate, RouteRequest, RouteComparisonResponse
-│   │   │   └── agent_schema.py   # AgentChatRequest/Response, DispatchRecommendation
-│   │   ├── services/
-│   │   │   ├── graph_engine.py   # OSMnx graph caching + synthetic fallback
-│   │   │   ├── spatial_matcher.py# SciPy KD-Tree thermal→edge assignment
-│   │   │   └── thermal_router.py # Electrothermal cost routing + GeoJSON
-│   │   ├── clients/
-│   │   │   └── fortyguard_client.py # Async FortyGuard API + mock generator
-│   │   └── agents/
-│   │       ├── agent_tools.py    # LangChain @tool definitions
-│   │       └── fleet_agent.py    # FleetAgent with LLM + heuristic fallback
-│   ├── tests/
-│   │   ├── test_api.py           # Phase 1 endpoint tests
-│   │   ├── test_routing.py       # Phase 2 graph + routing tests
-│   │   └── test_agent.py         # Phase 3 agent + tool tests
-│   ├── requirements.txt
-│   ├── .env.example
-│   └── README.md
-├── frontend/
-│   ├── src/
-│   │   ├── app/
-│   │   │   ├── layout.tsx        # Root layout with metadata
-│   │   │   ├── page.tsx          # Dashboard orchestrator
-│   │   │   └── globals.css       # Glassmorphism design system
-│   │   ├── components/
-│   │   │   ├── Navbar.tsx        # Logo, API status, developer badges
-│   │   │   ├── Footer.tsx        # Copyright, hackathon credits
-│   │   │   ├── MapCanvas.tsx     # MapLibre GL thermal + route rendering
-│   │   │   ├── TelemetryPanel.tsx# Animated HUD metrics
-│   │   │   ├── RouteDetails.tsx  # Route comparison drawer
-│   │   │   └── AgentChat.tsx     # AI dispatch console
-│   │   ├── types/
-│   │   │   └── index.ts          # TypeScript API interfaces
-│   │   └── lib/
-│   │       └── api.ts            # Typed fetch wrappers
-│   ├── .env.local.example
-│   └── package.json
-└── README.md                     # This file
-```
-
----
-
-## Local Setup Guide
-
-### Prerequisites
-- Python 3.10+
-- Node.js 18+
-- npm or yarn
-
-### Backend
-
-```bash
-cd backend
-
-# Create and activate virtual environment
-python -m venv venv
-# Windows PowerShell:
-.\venv\Scripts\Activate.ps1
-# Linux/macOS:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Configure environment
-cp .env.example .env
-# Edit .env with your FortyGuard and OpenAI keys (optional)
-
-# Start the API server
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-### Frontend
-
-```bash
-cd frontend
-
-# Install dependencies
-npm install
-
-# Configure environment
-cp .env.local.example .env.local
-
-# Start the dev server
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) to access the dashboard.
-Backend API docs at [http://localhost:8000/docs](http://localhost:8000/docs).
+### 6. 3D Geospatial Frontend (`frontend/src/components/`)
+- **Single WebGL Context (`MapCanvas.tsx`)**: Native **MapLibre GL v6.6.0** with **OpenFreeMap** dark vector tiles and real `openmaptiles` **3D building extrusions** — replacing an earlier deck.gl overlay to eliminate 3D parallax drift between elevated paths and ground pins.
+- **Vendored Worker for Next.js 16**: `public/maplibre/maplibre-gl-worker.mjs` and `maplibre-gl-shared.mjs` loaded via `setWorkerUrl("/maplibre/maplibre-gl-worker.mjs")` so Web Workers run reliably in production standalone builds.
+- **3-Way Thermal Toggle:** `Heat` (smooth ground heatmap) · `H3 3D` (resolution-9 extruded hexagons via `h3-js`) · `Off`, plus `3D View`, `Buildings`, `Routes`, `Chargers`, `Add Stop` mode, click-to-focus EV tracking, and `Follow`.
+- **Finite Playback Simulator (`fleetSim.ts`, `SimDock.tsx`):** Smooth timestamp interpolation along computed routes (`Play / Pause / Reset`, `1x / 5x / 15x / 30x`, timeline scrubber, live event readout) stopping cleanly at the end of the shift.
+- **Exportable Shift Plans (`DispatchPanel.tsx`):** Recharts ODE `LineChart`, 12h forecast `AreaChart`, editable pack settings, and one-click JSON shift-plan export.
 
 ---
 
 ## API Reference
 
-| Method | Endpoint | Description |
-|:-------|:---------|:------------|
-| `GET` | `/api/v1/health` | Service health check and version |
-| `POST` | `/api/v1/thermal/test-grid` | Fetch or generate 20m microclimate thermal grid |
-| `POST` | `/api/v1/route/calculate` | Calculate fastest vs cool route comparison |
-| `POST` | `/api/v1/agent/dispatch` | Autonomous multi-tool fleet dispatch reasoning |
-| `POST` | `/api/v1/agent/chat` | Conversational fleet dispatch interface |
+| Method | Endpoint | Purpose |
+|:-------|:---------|:--------|
+| `GET` | `/api/v1/health` | Service status, version, live `data_source` (`open-meteo`), and `agent_source` |
+| `GET` | `/api/v1/thermal/forecast?city=Phoenix` | 12-hour quantile temperature forecast (`p10`, `p50`, `p90`) + `forecast_source` |
+| `POST` | `/api/v1/thermal/test-grid` | 256-cell thermal grid (`city`, `bbox`, `resolution`, `heatwave_replay`) |
+| `POST` | `/api/v1/route/calculate` | Fastest vs. cool route comparison (`hour`, `heatwave_replay`, battery config) |
+| `POST` | `/api/v1/dispatch/optimize` | Multi-stop EV clustering, 2-opt tour, DCFC stops, baseline comparison & ODE timeline |
+| `POST` | `/api/v1/agent/dispatch` | Autonomous multi-tool dispatch reasoning + `workspace_actions` |
+| `POST` | `/api/v1/agent/chat` | Conversational multi-turn dispatch interface (`conversation_id` memory) |
 
-### POST `/api/v1/route/calculate`
+### Example: `GET /api/v1/health` (Live Production Response)
+```json
+{
+  "status": "ok",
+  "version": "0.1.0",
+  "service": "ThermoFleet EV",
+  "data_source": "LIVE",
+  "provider": "open-meteo",
+  "agent_source": "FALLBACK"
+}
+```
 
-**Request:**
+### Example: `POST /api/v1/route/calculate`
 ```json
 {
   "origin": { "latitude": 33.4484, "longitude": -112.0740 },
-  "destination": { "latitude": 33.4584, "longitude": -112.0640 },
+  "destination": { "latitude": 33.4684, "longitude": -112.0540 },
   "vehicle_battery_kwh": 75.0,
-  "max_ambient_threshold_c": 35.0
+  "max_ambient_threshold_c": 40.0,
+  "heatwave_replay": true
 }
 ```
 
-**Response:** Returns `RouteComparisonResponse` with `fastest_route`, `cool_route`, `energy_saved_kwh`, `degradation_reduction_percent`, `time_difference_seconds`, `recommendation`, and GeoJSON geometries.
-
-### POST `/api/v1/agent/dispatch`
-
-**Request:**
-```json
-{
-  "message": "Dispatch EV van 402 through 44°C heat, driver on 5h shift",
-  "origin": { "latitude": 33.4484, "longitude": -112.0740 },
-  "destination": { "latitude": 33.4584, "longitude": -112.0640 }
-}
-```
-
-**Response:** Returns `AgentChatResponse` with natural language reasoning, `DispatchRecommendation` matrix, and `tool_logs` audit trace.
-
 ---
 
-## Testing
+## Verification Results & Engineering Honesty
 
-```bash
-cd backend
-.\venv\Scripts\python.exe -m pytest
-# 17 passed — Phase 1 (API), Phase 2 (Routing), Phase 3 (Agent)
-```
+### Automated Checks Executed
+| Check | Command | Result |
+|:------|:--------|:-------|
+| Backend test suite | `pytest -q` | **`17 passed in 50.63s`** (exit `0`) |
+| Frontend typecheck | `npx tsc --noEmit` | **0 errors** (exit `0`) |
+| Frontend lint | `npm run lint` | **0 errors, 0 warnings** (exit `0`) |
+| Standalone production build | `npm run build` | **Succeeded** (`output: "standalone"`, `proxyTimeout: 180000`) |
+| Combined proxy test (`PORT=8080` → `127.0.0.1:8000`) | `GET /`, `GET /api/v1/health`, `POST /api/v1/route/calculate` | **All `HTTP 200 OK`** |
+| Live Railway healthcheck | `GET https://thermofleet-ev-production.up.railway.app/api/v1/health` | **`HTTP 200 OK` (`data_source: "LIVE"`)** |
+| Live Railway UI | `GET https://thermofleet-ev-production.up.railway.app/` | **`HTTP 200 OK`** *(screenshots above)* |
 
----
+### Transparent Status of Data & Fallbacks
+Every surface flags its actual origin rather than hiding fallbacks:
 
-## Hackathon Challenge Track Alignment
-
-| Track | ThermoFleet EV Contribution |
-|:------|:----------------------------|
-| **Resilient Cities** | Transforms ground-level thermal intelligence into actionable fleet routing to reduce urban heat exposure for vehicles and drivers |
-| **Future Buildings** | Depot charging safety evaluation prevents thermal runaway at covered parking structures with high ground heat |
-| **Industrial Logistics** | Electrothermal dispatch optimization directly reduces fleet operating costs through HVAC energy savings and battery preservation |
-| **Agentic AI** | LangChain-powered autonomous dispatch agent with multi-tool reasoning and zero-downtime heuristic fallback |
-
----
-
-## Academic Research Relevance
-
-ThermoFleet EV intersects several active research domains:
-
-- **Cyber-Physical Systems (CPS)**: Sensor-to-actuator feedback loop from microclimate telemetry to fleet control decisions
-- **GeoAI & Spatial Computing**: KD-Tree spatial indexing, graph-based shortest path optimization with non-linear cost functions
-- **Energy Informatics**: Quantifiable HVAC energy savings and battery thermal degradation modeling
-- **Human-Computer Interaction**: Real-time glassmorphism dashboard with animated telemetry for operator situational awareness
-- **Occupational Health & Safety**: Computational heat strain index for driver welfare compliance (OSHA guidelines)
+| Component | Current Status | Notes |
+|:----------|:---------------|:------|
+| Open-Meteo Weather Feed | **LIVE** | Free hourly live + 48h history + 24h forecast (5-min TTL cache) |
+| OSMnx Street Routing & OpenFreeMap 3D | **LIVE** | Real drivable street graphs + real vector 3D buildings |
+| 256-cell Urban Heat Field | **Hybrid (LIVE + Synthetic Gradient)** | Driven by live Open-Meteo ambient/solar/wind + deterministic urban corridor/shaded-pocket model (not yet OSM land-use albedo) |
+| Heatwave Replay (`44°C`) | **SIM** | Scales the thermal grid into `36.0–47.5°C` before routing (not yet historical archive replay) |
+| 12h Quantile Forecast | **FALLBACK** *(unless `requirements-ml.txt` installed)* | Uses deterministic diurnal quantile fallback when `torch`/`chronos` are omitted from the lean Railway image |
+| AI Dispatch Agent | **FALLBACK** on Railway *(LIVE locally with `GROQ_API_KEY`)* | Executes tools deterministically until `GROQ_API_KEY` is added in Railway Variables |
+| EV Charger Stations | **Fallback list** *(unless `OPENCHARGEMAP_API_KEY` set)* | Falls back cleanly to 3 cached Phoenix DCFC stations |
+| Legacy `FortyGuardClient` | Present, inactive | Kept in `backend/app/clients/fortyguard_client.py` (Open-Meteo is primary) |
 
 ---
 
@@ -330,29 +208,139 @@ ThermoFleet EV intersects several active research domains:
 
 | Layer | Technologies |
 |:------|:-------------|
-| **Backend** | Python, FastAPI, Pydantic v2, aiohttp, OSMnx, NetworkX, SciPy, Shapely |
-| **AI Agent** | LangChain, LangChain-OpenAI, GPT-4o-mini (with heuristic fallback) |
-| **Frontend** | Next.js 15, React 19, TypeScript, Tailwind CSS v4, MapLibre GL |
-| **Design** | Glassmorphism, Lucide Icons, JetBrains Mono, Inter typeface |
-| **Data** | FortyGuard Microclimate API (20m ground-temperature intelligence) |
+| **Frontend** | Next.js 16.3.3 (Turbopack, standalone), React 19.2, TypeScript 5.9, Tailwind CSS v4, MapLibre GL 6.6, `h3-js` 4.5, Recharts 3.11, `react-markdown`, Lucide Icons |
+| **Backend** | Python 3.12, FastAPI 0.141, Uvicorn 0.52, Pydantic v2, httpx, aiohttp, OSMnx 2.1, NetworkX 3.6, SciPy 1.18, Shapely 2.1, GeoPandas 1.1, pandas 3.0 |
+| **AI & Agents** | LangChain 1.3 (`create_agent`), LangGraph 1.2 (`InMemorySaver`), `langchain-groq` (`llama-3.3-70b-versatile`), optional `chronos-forecasting>=2.0` (`requirements-ml.txt`) |
+| **Geospatial & Data** | Open-Meteo API, OpenStreetMap / Overpass, OpenFreeMap vector tiles (3D buildings), Open Charge Map API |
+| **Deployment** | Single-container multi-stage Docker (`node:22-bookworm-slim` + `python:3.12-slim-bookworm`), `start.sh` supervisor, Railway |
 
 ---
 
-## Developer
+## Project Structure
 
-<table>
-  <tr>
-    <td>
-      <strong>Abdullah Siddique</strong><br/>
-      Full-Stack AI Engineer<br/><br/>
-      <a href="https://abdullah-siddique-dev.netlify.app/">🌐 Portfolio</a><br/>
-      <a href="https://github.com/abdullah90907/ThermoFleet-EV">💻 GitHub</a><br/>
-      <a href="https://www.linkedin.com/in/mr-abdullah-siddique/">🔗 LinkedIn</a>
-    </td>
-  </tr>
-</table>
+```text
+ThermoFleet-EV/
+├── Dockerfile                    # Single-service multi-stage Railway image (root)
+├── start.sh                      # Supervisor: uvicorn (127.0.0.1:8000) + Next (0.0.0.0:$PORT)
+├── .dockerignore                 # Excludes .env*, node_modules, venv, caches, .git
+├── RAILWAY_DEPLOY.md             # Split-service deployment notes & Railway IaC reference
+├── docs/
+│   └── screenshots/              # Live production screenshots (1440×900)
+│       ├── 01-dispatch-workspace.png
+│       ├── 02-h3-3d-charts.png
+│       └── 03-ai-agent.png
+├── backend/
+│   ├── Dockerfile                # Standalone backend image (for split-service deploys)
+│   ├── requirements.txt          # Lean runtime dependencies (pinned floors)
+│   ├── requirements-ml.txt       # Optional Chronos-2 / PyTorch ML dependency
+│   ├── .env.example
+│   ├── app/
+│   │   ├── main.py               # FastAPI app, CORS, 7 endpoints, asyncio.to_thread
+│   │   ├── config.py             # Pydantic BaseSettings (ALLOWED_ORIGINS, API keys)
+│   │   ├── clients/
+│   │   │   ├── open_meteo_client.py   # Primary live weather + 256-cell thermal grid
+│   │   │   └── fortyguard_client.py   # Legacy FortyGuard API client
+│   │   ├── services/
+│   │   │   ├── graph_engine.py        # OSMnx graph fetch & cache
+│   │   │   ├── spatial_matcher.py     # Non-mutating SciPy KD-Tree matching
+│   │   │   ├── thermal_router.py      # Electrothermal cost routing & replay scaling
+│   │   │   ├── fleet_dispatcher.py    # Multi-stop clustering, 2-opt, DCFC & ODE
+│   │   │   └── thermal_forecaster.py  # Lazy Chronos-2 + deterministic quantile fallback
+│   │   ├── agents/
+│   │   │   ├── agent_tools.py         # Structured LangChain tools + charger lookup
+│   │   │   └── fleet_agent.py         # LangGraph ReAct agent + workspace_actions
+│   │   └── schemas/                   # Pydantic request/response schemas
+│   └── tests/                         # 17 automated pytest tests
+└── frontend/
+    ├── Dockerfile                # Standalone frontend image (for split-service deploys)
+    ├── next.config.ts            # output: "standalone", proxyTimeout, /api/* rewrites
+    ├── public/maplibre/          # Vendored MapLibre v6 ESM worker (keep tracked)
+    ├── src/
+    │   ├── app/
+    │   │   ├── layout.tsx        # SEO & OpenGraph metadata
+    │   │   ├── page.tsx          # Workspace orchestrator & finite sim loop
+    │   │   └── globals.css       # Matte dark theme & MapLibre control styles
+    │   ├── components/
+    │   │   ├── Navbar.tsx        # City selector, Live/Replay toggle, author links, status
+    │   │   ├── DispatchPanel.tsx # Plan / Charts / Fleet tabs, ODE & forecast charts, export
+    │   │   ├── MapCanvas.tsx     # MapLibre GL v6 3D buildings, Heat / H3 3D, routes, stops
+    │   │   ├── SimDock.tsx       # Play/Pause/Reset, speed controls, timeline scrubber
+    │   │   └── AgentChat.tsx     # Markdown AI drawer + workspace_actions chips
+    │   ├── lib/
+    │   │   ├── api.ts            # Same-origin-safe typed fetch wrappers (?? operator)
+    │   │   └── fleetSim.ts       # City manifests & finite route interpolation
+    │   └── types/index.ts        # Shared TypeScript interfaces
+    └── package.json
+```
 
-Built for the **FortyGuard Global AI Hackathon 2026**.
+---
+
+## Local Development Setup
+
+### Prerequisites
+- Python **3.11+** (3.12 recommended)
+- Node.js **20.9+** (22 LTS recommended)
+
+### 1. Backend (FastAPI on `:8000`)
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1     # macOS/Linux: source venv/bin/activate
+pip install -r requirements.txt
+Copy-Item .env.example .env     # Optional: add GROQ_API_KEY / OPENCHARGEMAP_API_KEY
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+*(Optional heavy ML install for live `amazon/chronos-2` inference: `pip install -r requirements-ml.txt`.)*
+
+### 2. Frontend (Next.js on `:3000`)
+```powershell
+cd frontend
+npm ci
+Copy-Item .env.local.example .env.local   # NEXT_PUBLIC_API_URL=http://localhost:8000
+npm run dev
+```
+- UI: [http://localhost:3000](http://localhost:3000)
+- OpenAPI docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+### 3. Run Tests & Checks
+```powershell
+# Backend
+cd backend
+.\venv\Scripts\python.exe -m pytest -q
+
+# Frontend
+cd frontend
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+---
+
+## Deploying to Railway (Single Service — Recommended)
+
+1. Push this repo to GitHub.
+2. In Railway, click **New Project → Deploy from GitHub repo** and select `ThermoFleet-EV`.
+3. Keep **Root Directory** at **`/`** (blank / repo root) — Railway automatically builds the root **[Dockerfile](Dockerfile)**.
+4. Leave `NEXT_PUBLIC_API_URL` **unset** (so the build-time `""` activates same-origin `/api/*` proxying).
+5. Add optional runtime variables under **Variables**:
+   - `GROQ_API_KEY` — enables live `llama-3.3-70b-versatile` reasoning (`agent_source: "LIVE"`)
+   - `OPENCHARGEMAP_API_KEY` — enables live Open Charge Map station lookups
+   - `DEFAULT_CITY` — defaults to `Phoenix, AZ`
+6. Generate a public domain under **Settings → Networking** and open `/api/v1/health` to verify.
+
+*(Note: optional `backend/Dockerfile` and `frontend/Dockerfile` remain available if you ever prefer a 2-service split deployment — see [RAILWAY_DEPLOY.md](RAILWAY_DEPLOY.md). Also remember to keep `frontend/public/maplibre/` tracked in Git; it is required by MapLibre GL v6 in production.)*
+
+---
+
+## Author
+
+**Abdullah Siddique** — Full-Stack & AI Engineer
+
+- 🌐 **Portfolio:** [https://abdullahsiddique.cv/](https://abdullahsiddique.cv/)
+- 💻 **GitHub:** [https://github.com/abdullah90907](https://github.com/abdullah90907)
+- 🔗 **LinkedIn:** [https://www.linkedin.com/in/mr-abdullah-siddique/](https://www.linkedin.com/in/mr-abdullah-siddique/)
+- 🚀 **Live Demo:** [https://thermofleet-ev-production.up.railway.app/](https://thermofleet-ev-production.up.railway.app/)
 
 ---
 

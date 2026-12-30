@@ -3,23 +3,34 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ThermoFleet EV — Microclimate Navigation & Fleet Dispatch",
+  metadataBase: new URL("https://thermofleet-ev-production.up.railway.app"),
+  title: "ThermoFleet EV — Electrothermal Fleet Routing & Dispatch",
   description:
-    "Enterprise electrothermal routing engine that fuses FortyGuard 20m ground-temperature intelligence with graph-based navigation to protect EV batteries, optimize HVAC energy, and safeguard drivers in extreme heat corridors.",
+    "Full-stack microclimate navigation and multi-stop EV fleet dispatch platform combining live Open-Meteo telemetry, OSMnx electrothermal routing, battery pack thermal ODE modeling, 3D MapLibre GL visualization, and LangGraph AI dispatch.",
   keywords: [
-    "ThermoFleet",
-    "EV fleet",
-    "FortyGuard",
-    "microclimate",
-    "thermal routing",
-    "hackathon",
+    "ThermoFleet EV",
+    "EV fleet dispatch",
+    "electrothermal routing",
+    "microclimate navigation",
+    "OSMnx",
+    "MapLibre GL",
+    "FastAPI",
+    "Next.js",
   ],
   authors: [
     {
       name: "Abdullah Siddique",
-      url: "https://abdullah-siddique-dev.netlify.app/",
+      url: "https://abdullahsiddique.cv/",
     },
   ],
+  openGraph: {
+    title: "ThermoFleet EV — Electrothermal Fleet Routing & Dispatch",
+    description:
+      "Live microclimate EV fleet routing, battery pack thermal simulation, 3D H3 heatmaps, and autonomous AI dispatch.",
+    url: "https://thermofleet-ev-production.up.railway.app/",
+    siteName: "ThermoFleet EV",
+    type: "website",
+  },
 };
 
 export default function RootLayout({

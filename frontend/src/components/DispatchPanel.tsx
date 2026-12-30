@@ -582,6 +582,44 @@ export default function DispatchPanel({
           </div>
         )}
       </div>
+
+      {/* Subtle Author & Live Deployment Footer */}
+      <footer className="flex shrink-0 items-center justify-between border-t border-white/[0.08] bg-[#0B0D11] px-4 py-2 text-[11px] text-[#71717A]">
+        <a
+          href="https://abdullahsiddique.cv/"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-[#A1A1AA] transition-colors hover:text-[#F4F4F5]"
+        >
+          Abdullah Siddique
+        </a>
+        <div className="flex items-center gap-2.5">
+          <a
+            href="https://thermofleet-ev-production.up.railway.app/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-colors hover:text-emerald-400"
+          >
+            Live
+          </a>
+          <a
+            href="https://github.com/abdullah90907"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-colors hover:text-[#F4F4F5]"
+          >
+            GitHub
+          </a>
+          <a
+            href="https://www.linkedin.com/in/mr-abdullah-siddique/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="transition-colors hover:text-[#F4F4F5]"
+          >
+            LinkedIn
+          </a>
+        </div>
+      </footer>
     </aside>
   );
 }
