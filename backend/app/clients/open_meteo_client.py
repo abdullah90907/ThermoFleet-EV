@@ -10,6 +10,7 @@ import httpx
 
 from app.config import settings
 from app.schemas.thermal_schema import ThermalCell, ThermalGridResponse
+from app.services.osm_thermal import get_osm_cell_features, score_cell_features
 
 logger = logging.getLogger(__name__)
 
@@ -207,14 +208,24 @@ class OpenMeteoClient:
         hour: Optional[int] = None,
         grid_steps: int = 16,
         layer_mode: str = "hybrid",
+        osm_cell_features: Optional[List[Dict[str, Any]]] = None,
+        osm_feature_counts: Optional[Dict[str, int]] = None,
     ) -> ThermalGridResponse:
-        """Build a spatial thermal grid separating real Open-Meteo baseline from synthetic spatial gradient.
+        """Build a spatial thermal grid separating real Open-Meteo baseline from spatial offset.
 
         layer_mode:
-          - 'hybrid': real ambient+solar+wind baseline + deterministic urban corridor/shaded-pocket gradient
-          - 'uniform_live': pure Open-Meteo ambient+solar+wind only (zero synthetic gradient)
+          - 'osm_map': real Open-Meteo baseline + OpenStreetMap feature-based surface offset
+          - 'hybrid': real ambient+solar+wind baseline + legacy synthetic urban corridor gradient
+          - 'uniform_live': pure Open-Meteo ambient+solar+wind only (zero spatial offset)
         """
-        mode = "uniform_live" if str(layer_mode).lower() == "uniform_live" else "hybrid"
+        raw_mode = str(layer_mode).lower()
+        if raw_mode == "uniform_live":
+            mode = "uniform_live"
+        elif raw_mode == "osm_map":
+            mode = "osm_map"
+        else:
+            mode = "hybrid"
+
         city_label, center_lat_default, center_lng_default = resolve_city_coords(city)
         if not bbox or len(bbox) != 4:
             if city:
@@ -255,22 +266,44 @@ class OpenMeteoClient:
         half_lat = max((max_lat - min_lat) / 2.0, 1e-4)
         half_lon = max((max_lon - min_lon) / 2.0, 1e-4)
 
+        osm_map_idx: Dict[Tuple[int, int], Dict[str, Any]] = {}
+        if mode == "osm_map":
+            if osm_cell_features is None:
+                fetched, fetched_counts, _ = get_osm_cell_features(
+                    [min_lat, min_lon, max_lat, max_lon], grid_steps=grid_steps
+                )
+                osm_cell_features = fetched
+                osm_feature_counts = fetched_counts
+            if osm_cell_features:
+                for entry in osm_cell_features:
+                    osm_map_idx[(int(entry["i"]), int(entry["j"]))] = entry
+
         cells: List[ThermalCell] = []
         offsets: List[float] = []
         for i in range(grid_steps):
             for j in range(grid_steps):
                 cell_lat = round(min_lat + (i + 0.5) * lat_step, 6)
                 cell_lon = round(min_lon + (j + 0.5) * lon_step, 6)
+                map_feat: Optional[Dict[str, Any]] = None
 
                 if mode == "uniform_live":
                     urban_gradient = 0.0
-                    synthetic_offset = 0.0
+                    spatial_offset = 0.0
+                elif mode == "osm_map" and (i, j) in osm_map_idx:
+                    scored = score_cell_features(osm_map_idx[(i, j)], solar_radiation_wm2=solar_radiation)
+                    spatial_offset = float(scored["osm_offset_c"])
+                    urban_gradient = max(0.0, spatial_offset)
+                    map_feat = scored
+                elif mode == "osm_map":
+                    # Honest zero offset if OSM data unavailable for a cell (never invent synthetic stripe!)
+                    urban_gradient = 0.0
+                    spatial_offset = 0.0
                 else:
                     norm_lat = (cell_lat - center_lat) / half_lat
                     norm_lon = (cell_lon - center_lon) / half_lon
                     norm_dist = math.sqrt(norm_lat ** 2 + norm_lon ** 2)
 
-                    # Deterministic urban heat-island corridor (clearly separated as synthetic_offset_c)
+                    # Legacy deterministic urban heat-island corridor (comparison baseline only)
                     urban_gradient = max(0.0, 1.0 - norm_dist / 1.35) * 4.5
                     corridor_dist = abs(norm_lat - 0.85 * norm_lon) / math.sqrt(1.0 + 0.85 ** 2)
                     asphalt_corridor = 4.2 * math.exp(-((corridor_dist / 0.22) ** 2))
@@ -278,12 +311,12 @@ class OpenMeteoClient:
                         -(((norm_lat - 0.35) / 0.38) ** 2 + ((norm_lon + 0.25) / 0.38) ** 2)
                     )
                     canopy_variation = 1.2 * math.sin(i * 0.9 + j * 0.45) * math.cos(j * 0.7)
-                    synthetic_offset = round(
+                    spatial_offset = round(
                         urban_gradient + asphalt_corridor + shaded_pocket + canopy_variation, 2
                     )
 
-                surface_temp = round(real_baseline + synthetic_offset, 2)
-                offsets.append(synthetic_offset)
+                surface_temp = round(real_baseline + spatial_offset, 2)
+                offsets.append(spatial_offset)
 
                 persistence = round(
                     max(0.5, base_persistence + max(0.0, urban_gradient) * 0.5), 1
@@ -298,7 +331,8 @@ class OpenMeteoClient:
                         persistence_hours=persistence,
                         exceedance_flag=exceedance_flag,
                         ambient_base_c=real_baseline,
-                        synthetic_offset_c=synthetic_offset,
+                        synthetic_offset_c=spatial_offset,
+                        map_features=map_feat,
                     )
                 )
 
@@ -312,6 +346,7 @@ class OpenMeteoClient:
             solar_radiation_wm2=round(solar_radiation, 1),
             wind_speed_kmh=round(wind_speed, 1),
             synthetic_delta_range_c=[round(min(offsets), 2), round(max(offsets), 2)] if offsets else [0.0, 0.0],
+            osm_feature_counts=osm_feature_counts if mode == "osm_map" else None,
         )
 
     async def get_heat_intelligence(

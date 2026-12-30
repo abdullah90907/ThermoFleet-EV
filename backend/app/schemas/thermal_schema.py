@@ -1,6 +1,6 @@
 """Pydantic schemas for microclimate thermal grid modeling and analysis."""
 
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field
 
 
@@ -22,7 +22,11 @@ class ThermalCell(BaseModel):
     )
     synthetic_offset_c: Optional[float] = Field(
         default=None,
-        description="Deterministic urban heat-island gradient offset added on top of real baseline",
+        description="Spatial offset added on top of real baseline (synthetic in 'hybrid', OSM-derived in 'osm_map')",
+    )
+    map_features: Optional[Dict[str, Any]] = Field(
+        default=None,
+        description="Per-cell OpenStreetMap feature breakdown when layer_mode='osm_map'",
     )
 
 
@@ -52,7 +56,7 @@ class ThermalGridResponse(BaseModel):
     cells: List[ThermalCell] = Field(..., description="List of thermal cell measurements")
     layer_mode: str = Field(
         default="hybrid",
-        description="'hybrid' or 'uniform_live'",
+        description="'osm_map', 'hybrid', or 'uniform_live'",
     )
     ambient_temp_c: Optional[float] = Field(
         default=None, description="City-wide Open-Meteo 2m ambient temperature (°C)"
@@ -64,5 +68,8 @@ class ThermalGridResponse(BaseModel):
         default=None, description="Open-Meteo 10m wind speed (km/h)"
     )
     synthetic_delta_range_c: Optional[List[float]] = Field(
-        default=None, description="[min, max] synthetic spatial offset added in °C"
+        default=None, description="[min, max] spatial offset added in °C"
+    )
+    osm_feature_counts: Optional[Dict[str, int]] = Field(
+        default=None, description="Counts of real OSM features aggregated when layer_mode='osm_map'"
     )

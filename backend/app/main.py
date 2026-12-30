@@ -21,7 +21,7 @@ from app.config import settings
 from app.schemas.agent_schema import AgentChatRequest, AgentChatResponse
 from app.schemas.route_schema import RouteComparisonResponse, RouteRequest
 from app.schemas.thermal_schema import ThermalGridRequest, ThermalGridResponse
-from app.services.benchmark import run_benchmark
+from app.services.benchmark import run_benchmark, run_sensitivity_sweep
 from app.services.fleet_dispatcher import (
     DispatchOptimizeRequest,
     DispatchOptimizeResponse,
@@ -423,11 +423,24 @@ async def research_benchmark(
         uni_resp, _ = await open_meteo_client.get_heat_intelligence(
             bbox=bbox, resolution="20m", city=city_label, layer_mode="uniform_live"
         )
+        osm_resp, _ = await asyncio.to_thread(
+            lambda: (
+                open_meteo_client.build_thermal_grid(
+                    records=open_meteo_client.fetch_hourly_weather_sync(center_lat, center_lng)[0],
+                    bbox=bbox,
+                    resolution="20m",
+                    city=city_label,
+                    layer_mode="osm_map",
+                ),
+                None,
+            )
+        )
         return await asyncio.to_thread(
             run_benchmark,
             graph,
             hyb_resp.cells,
             uni_resp.cells,
+            osm_resp.cells,
             city_label,
             n_trips,
             seed,
@@ -435,11 +448,69 @@ async def research_benchmark(
             35.0,
             heatwave_replay,
             data_source,
+            osm_resp.osm_feature_counts,
         )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Benchmark execution failed: {str(exc)}",
+        ) from exc
+
+
+@app.get(
+    "/api/v1/research/sensitivity",
+    tags=["Research & Evaluation"],
+    summary="Sensitivity Sweep over Heat Penalty Weight (alpha) and Threshold (T_threshold)",
+    response_model=Dict[str, Any],
+    status_code=status.HTTP_200_OK,
+)
+async def research_sensitivity(
+    city: str = Query(default="Phoenix, AZ", description="City name"),
+    n_trips: int = Query(default=12, ge=3, le=30, description="Number of seeded OD pairs"),
+    seed: int = Query(default=42, description="Deterministic RNG seed"),
+    heatwave_replay: bool = Query(default=True, description="Apply 36.0–47.5°C replay scaling"),
+) -> Dict[str, Any]:
+    """Run reproducible alpha × threshold sensitivity sweep on the osm_map thermal layer."""
+    try:
+        city_label, center_lat, center_lng = resolve_city_coords(city)
+        dist_radius = 3000
+        buffer_deg = (dist_radius / 111000.0) * 1.15
+        bbox = [
+            round(center_lat - buffer_deg, 6),
+            round(center_lng - buffer_deg, 6),
+            round(center_lat + buffer_deg, 6),
+            round(center_lng + buffer_deg, 6),
+        ]
+        graph = await asyncio.to_thread(
+            graph_engine.load_or_fetch_graph,
+            center_lat,
+            center_lng,
+            dist_radius,
+        )
+        osm_resp = await asyncio.to_thread(
+            lambda: open_meteo_client.build_thermal_grid(
+                records=open_meteo_client.fetch_hourly_weather_sync(center_lat, center_lng)[0],
+                bbox=bbox,
+                resolution="20m",
+                city=city_label,
+                layer_mode="osm_map",
+            )
+        )
+        return await asyncio.to_thread(
+            run_sensitivity_sweep,
+            graph,
+            osm_resp.cells,
+            city_label,
+            "osm_map",
+            n_trips,
+            seed,
+            75.0,
+            heatwave_replay,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Sensitivity sweep failed: {str(exc)}",
         ) from exc
 
 
