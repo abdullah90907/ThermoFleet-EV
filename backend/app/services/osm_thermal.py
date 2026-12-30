@@ -208,13 +208,19 @@ def _extract_grid_features_from_osm(
     tags: Dict[str, Any] = {
         "building": True,
         "landuse": True,
-        "leisure": list(VEG_LEISURE),
-        "natural": list(VEG_NATURAL | {"water"}),
+        "leisure": ["park", "garden", "golf_course", "pitch", "recreation_ground"],
+        "natural": ["water", "wood", "tree", "tree_row", "scrub", "grassland"],
         "waterway": True,
         "surface": True,
     }
+    ox.settings.requests_timeout = 60
+    ox.settings.use_cache = True
     # OSMnx 2.x bbox order: (left, bottom, right, top) = (min_lon, min_lat, max_lon, max_lat)
+    import time as _t
+    _s = _t.time()
     gdf = ox.features_from_bbox(bbox=(min_lon, min_lat, max_lon, max_lat), tags=tags)
+    logger.info("OSM fetch finished in %.1fs (%d features)", _t.time() - _s, len(gdf))
+    print(f"[osm_thermal] fetched {len(gdf)} features in {_t.time() - _s:.1f}s", flush=True)
 
     counts: Dict[str, int] = {
         "total_features": int(len(gdf)),
@@ -234,17 +240,17 @@ def _extract_grid_features_from_osm(
     surf_geoms, surf_types = [], []
 
     cols = set(gdf.columns)
-    has_b = "building" in cols
-    has_h = "height" in cols
-    has_lvl = "building:levels" in cols
-    has_lu = "landuse" in cols
-    has_leis = "leisure" in cols
-    has_nat = "natural" in cols
-    has_ww = "waterway" in cols
-    has_surf = "surface" in cols
+    geom_list = list(gdf.geometry)
+    b_list = list(gdf["building"]) if "building" in cols else [None] * len(geom_list)
+    h_list = list(gdf["height"]) if "height" in cols else [None] * len(geom_list)
+    lvl_list = list(gdf["building:levels"]) if "building:levels" in cols else [None] * len(geom_list)
+    lu_list = list(gdf["landuse"]) if "landuse" in cols else [None] * len(geom_list)
+    leis_list = list(gdf["leisure"]) if "leisure" in cols else [None] * len(geom_list)
+    nat_list = list(gdf["natural"]) if "natural" in cols else [None] * len(geom_list)
+    ww_list = list(gdf["waterway"]) if "waterway" in cols else [None] * len(geom_list)
+    surf_list = list(gdf["surface"]) if "surface" in cols else [None] * len(geom_list)
 
-    for row in gdf.itertuples(index=False):
-        geom = getattr(row, "geometry", None)
+    for idx_row, geom in enumerate(geom_list):
         if geom is None or geom.is_empty:
             continue
         pgeom = transform(to_meters, geom)
@@ -252,63 +258,57 @@ def _extract_grid_features_from_osm(
             continue
         gtype = pgeom.geom_type
 
-        if has_b:
-            b_tag = _clean_tag(getattr(row, "building", None))
-            if b_tag is not None and gtype in ("Polygon", "MultiPolygon"):
-                h_val = getattr(row, "height", None) if has_h else None
-                lvl_val = getattr(row, "building:levels", None) if has_lvl else None
-                if _clean_tag(h_val) is not None or _clean_tag(lvl_val) is not None:
-                    counts["buildings_with_height_or_levels"] += 1
-                bldg_geoms.append(pgeom)
-                bldg_heights.append(parse_building_height_m(h_val, lvl_val))
-                counts["buildings"] += 1
+        b_tag = _clean_tag(b_list[idx_row])
+        if b_tag is not None and gtype in ("Polygon", "MultiPolygon"):
+            h_val = h_list[idx_row]
+            lvl_val = lvl_list[idx_row]
+            if _clean_tag(h_val) is not None or _clean_tag(lvl_val) is not None:
+                counts["buildings_with_height_or_levels"] += 1
+            bldg_geoms.append(pgeom)
+            bldg_heights.append(parse_building_height_m(h_val, lvl_val))
+            counts["buildings"] += 1
 
-        if has_lu:
-            lu_tag = _clean_tag(getattr(row, "landuse", None))
-            if lu_tag is not None and gtype in ("Polygon", "MultiPolygon"):
-                lu_geoms.append(pgeom)
-                lu_types.append(lu_tag)
-                counts["landuse"] += 1
-                if lu_tag in VEG_LANDUSE:
-                    veg_geoms.append(pgeom)
-                    veg_is_pt.append(False)
-                    counts["parks_and_vegetation"] += 1
-
-        if has_leis:
-            leis_tag = _clean_tag(getattr(row, "leisure", None))
-            if leis_tag in VEG_LEISURE and gtype in ("Polygon", "MultiPolygon"):
+        lu_tag = _clean_tag(lu_list[idx_row])
+        if lu_tag is not None and gtype in ("Polygon", "MultiPolygon"):
+            lu_geoms.append(pgeom)
+            lu_types.append(lu_tag)
+            counts["landuse"] += 1
+            if lu_tag in VEG_LANDUSE:
                 veg_geoms.append(pgeom)
                 veg_is_pt.append(False)
                 counts["parks_and_vegetation"] += 1
 
-        if has_nat:
-            nat_tag = _clean_tag(getattr(row, "natural", None))
-            if nat_tag == "water" and gtype in ("Polygon", "MultiPolygon"):
-                water_geoms.append(pgeom)
-                water_is_line.append(False)
-                counts["water"] += 1
-            elif nat_tag == "tree" and gtype == "Point":
-                veg_geoms.append(pgeom)
-                veg_is_pt.append(True)
-                counts["trees"] += 1
-            elif nat_tag in VEG_NATURAL:
-                veg_geoms.append(pgeom)
-                veg_is_pt.append(gtype == "Point")
-                counts["parks_and_vegetation"] += 1
+        leis_tag = _clean_tag(leis_list[idx_row])
+        if leis_tag in VEG_LEISURE and gtype in ("Polygon", "MultiPolygon"):
+            veg_geoms.append(pgeom)
+            veg_is_pt.append(False)
+            counts["parks_and_vegetation"] += 1
 
-        if has_ww:
-            ww_tag = _clean_tag(getattr(row, "waterway", None))
-            if ww_tag is not None:
-                water_geoms.append(pgeom)
-                water_is_line.append(gtype in ("LineString", "MultiLineString"))
-                counts["water"] += 1
+        nat_tag = _clean_tag(nat_list[idx_row])
+        if nat_tag == "water" and gtype in ("Polygon", "MultiPolygon"):
+            water_geoms.append(pgeom)
+            water_is_line.append(False)
+            counts["water"] += 1
+        elif nat_tag == "tree" and gtype == "Point":
+            veg_geoms.append(pgeom)
+            veg_is_pt.append(True)
+            counts["trees"] += 1
+        elif nat_tag in VEG_NATURAL:
+            veg_geoms.append(pgeom)
+            veg_is_pt.append(gtype == "Point")
+            counts["parks_and_vegetation"] += 1
 
-        if has_surf:
-            s_tag = _clean_tag(getattr(row, "surface", None))
-            if s_tag is not None:
-                surf_geoms.append(pgeom)
-                surf_types.append(s_tag)
-                counts["tagged_surfaces"] += 1
+        ww_tag = _clean_tag(ww_list[idx_row])
+        if ww_tag is not None:
+            water_geoms.append(pgeom)
+            water_is_line.append(gtype in ("LineString", "MultiLineString"))
+            counts["water"] += 1
+
+        s_tag = _clean_tag(surf_list[idx_row])
+        if s_tag is not None:
+            surf_geoms.append(pgeom)
+            surf_types.append(s_tag)
+            counts["tagged_surfaces"] += 1
 
     bldg_tree = STRtree(bldg_geoms) if bldg_geoms else None
     lu_tree = STRtree(lu_geoms) if lu_geoms else None

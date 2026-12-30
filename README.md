@@ -144,10 +144,11 @@ flowchart LR
 |:-------|:---------|:--------|
 | `GET` | `/api/v1/health` | Service status, version, and honest subsystem flags (`data_source`, `agent_source`, `forecast_source`, `charger_source`) |
 | `GET` | `/api/v1/thermal/forecast?city=Phoenix` | 12-hour quantile temperature forecast (`p10`, `p50`, `p90`) + walk-forward `backtest` (`MAE`, `RMSE`, `PICP 80%`) |
-| `POST` | `/api/v1/thermal/test-grid` | 256-cell thermal grid (`city`, `bbox`, `layer_mode`: `hybrid` or `uniform_live`, `heatwave_replay`) |
+| `POST` | `/api/v1/thermal/test-grid` | 256-cell thermal grid (`city`, `bbox`, `layer_mode`: `osm_map`, `hybrid`, or `uniform_live`, `heatwave_replay`) |
 | `POST` | `/api/v1/route/calculate` | Fastest vs. cool route comparison (`hour`, `heatwave_replay`, battery config) |
 | `POST` | `/api/v1/dispatch/optimize` | Multi-stop EV clustering, 2-opt tour, SoC/thermal-only DCFC stops, baseline comparison & ODE timeline |
-| `GET` | `/api/v1/research/benchmark` | Reproducible fixed-seed multi-trip ablation (`Shortest` vs `uniform_live` vs `hybrid`, Arrhenius ratio) |
+| `GET` | `/api/v1/research/benchmark` | Reproducible fixed-seed 3-mode ablation (`uniform_live` vs `hybrid` vs `osm_map`, Arrhenius ratio) |
+| `GET` | `/api/v1/research/sensitivity` | Reproducible `alpha × T_threshold` sensitivity sweep on `osm_map` |
 | `POST` | `/api/v1/agent/dispatch` | Autonomous multi-tool dispatch reasoning + safety-guarded `workspace_actions` |
 | `POST` | `/api/v1/agent/chat` | Conversational multi-turn dispatch interface (`conversation_id` memory) |
 
@@ -181,7 +182,7 @@ flowchart LR
 ### Automated Checks Executed
 | Check | Command | Result |
 |:------|:--------|:-------|
-| Backend test suite | `pytest -q` | **`26 passed`** (17 API/routing/agent + 9 physics/ODE/decomposition/determinism/guardrail tests) |
+| Backend test suite | `pytest -q` | **`31 passed in 29.83s`** (17 API/routing/agent + 9 physics/ODE/guardrail + 5 OSM thermal/sensitivity tests) |
 | Frontend typecheck | `npx tsc --noEmit` | **0 errors** (exit `0`) |
 | Frontend lint | `npm run lint` | **0 errors, 0 warnings** (exit `0`) |
 | Standalone production build | `npm run build` | **Succeeded** (`output: "standalone"`, `proxyTimeout: 180000`) |
@@ -189,19 +190,51 @@ flowchart LR
 | Live Railway healthcheck | `GET https://thermofleet-ev-production.up.railway.app/api/v1/health` | **`HTTP 200 OK` (`data_source: "LIVE"`)** |
 | Live Railway UI | `GET https://thermofleet-ev-production.up.railway.app/` | **`HTTP 200 OK`** *(screenshots above)* |
 
-### Reproducible Benchmark Results (`docs/benchmark_phoenix_seed42.json`)
-Executed on the real Phoenix OSMnx graph (`seed=42`, `n_trips=12`, `75 kWh`, `heatwave_replay=true`, validated against real **Open-Meteo July 18–20, 2023 Phoenix archive peak `46.9°C` / `947 W/m²` solar**):
+### 3-Mode Seed-42 Benchmark (`docs/benchmark_phoenix_seed42_3mode.json`)
+Executed on the real Phoenix OSMnx road graph (`1,939` nodes, `5,420` edges), **`seed=42`**, **`n_trips=12`**, `75 kWh`, `α=0.05`, `β=2.0`, `T_threshold=35.0°C`, `heatwave_replay=true` (scaled to `36.0–47.5°C`, cross-checked against real Open-Meteo Phoenix **July 18–20, 2023** archive peak `46.9°C` / `947 W/m²`).
 
-| Metric | Shortest Path | ThermoFleet (`uniform_live`) | ThermoFleet (`hybrid`) |
-|:-------|:--------------|:-----------------------------|:-----------------------|
-| Trips diverging from shortest path | — | **`0.0%`** *(single city-wide temp)* | **`66.7%`** *(8 / 12 trips)* |
-| Mean avg road temperature | `42.26°C` | `44.00°C` | **`41.34°C`** (**`-0.93°C`**, max **`-5.19°C`**) |
-| Mean peak road temperature | `45.57°C` | `44.00°C` | **`45.01°C`** (**`-0.56°C`**) |
-| Mean Arrhenius stress reduction (`Ea=31.5 kJ/mol`) | — | `0.0%` | **`3.33%`** |
-| Mean net energy saved / time delta | — | `0.0 kWh` / `0.0 s` | **`0.016 kWh`** / **`+11.3 s`** |
+**Real OpenStreetMap features aggregated across the 256 grid cells (`46,593` total features):** `21,653` buildings (`1,521` with `height`/`building:levels`), `12,719` tagged road/path `surface` features, `9,703` mapped `natural=tree` points, `2,145` `landuse` polygons, `646` parks/vegetation polygons, `88` water/waterway features. Raw unscaled OSM offset range: **`[-0.75°C, +2.63°C]`** at night (`0 W/m²` solar, `10.3°C` live ambient) and **`[-1.48°C, +5.18°C]`** at `14:00` (`550 W/m²` solar, `19.6°C`).
 
-- **Real vs. Synthetic Grid Decomposition (live Phoenix snapshot):** Open-Meteo baseline `10.3°C` (`0.0 W/m²` solar, `7.6 km/h` wind) vs. synthetic urban gradient range **`[-2.12°C, +7.24°C]`**.
+| Mode | Diverged Trips | Mean Road Temp (Short → Cool) | Peak Road Temp (Short → Cool) | Arrhenius Aging Δ (`Ea=31.5 kJ/mol`) | Extra Time | Total Energy (Short → Cool)* | Clamped HVAC Saved* |
+|:-----|:---------------|:------------------------------|:------------------------------|:-------------------------------------|:-----------|:-----------------------------|:--------------------|
+| **`uniform_live`** *(pure Open-Meteo, 0 offset)* | `0.0%` (`0/12`) | `44.00°C` → `44.00°C` (`0.00°C`) | `44.00°C` → `44.00°C` (`0.00°C`) | `0.00%` | `+0.0 s` | `1.302` → `1.302 kWh` | `0.000 kWh` |
+| **`hybrid`** *(legacy synthetic gradient)* | `41.7%` (`5/12`) | `40.88°C` → `40.43°C` (`-0.44°C`, max `-3.01°C`) | `44.87°C` → `44.58°C` (`-0.30°C`) | `-1.63%` | `+10.25 s` | `1.237` → `1.299 kWh` (**`+0.062 kWh`**) | `0.003 kWh` |
+| **`osm_map`** *(real OSM features)* | **`58.3%`** (`7/12`) | `43.38°C` → `43.05°C` (`-0.33°C`, max `-0.98°C`) | `44.72°C` → `44.58°C` (`-0.14°C`) | **`-1.23%`** | **`+12.06 s`** | `1.284` → `1.354 kWh` (**`+0.070 kWh`**) | `0.000 kWh` |
+
+*\*Important: On both `hybrid` and `osm_map`, the cooler routes **used slightly more total energy** (`+0.062 kWh` / `+0.070 kWh` mean) because extra detour traction distance outweighed modeled HVAC cooling reduction. The separate `Clamped HVAC Saved` column reflects `energy_saved_kwh` from the route comparison formula (floored at `0`). **This project does not claim real-world energy or cost savings** — it demonstrates a measurable thermal-exposure vs. distance/time trade-off on a real street graph.*
+
+### Parameter Sensitivity Sweep (`osm_map`, `docs/sensitivity_phoenix_seed42.json`)
+Same `12` fixed `seed=42` OD pairs, varying heat penalty weight `α` and threshold `T_threshold` (`β=2.0`):
+
+| `α` | `T_threshold` | Diverged | Δ Avg Temp | Δ Peak Temp | Arrhenius Aging Δ | Extra Time | Clamped HVAC Saved |
+|:---:|:-------------:|:--------:|:----------:|:-----------:|:-----------------:|:----------:|:------------------:|
+| `0.01` | `33°C` | `16.7%` | `-0.045°C` | `-0.008°C` | `-0.17%` | `+0.89 s` | `0.000 kWh` |
+| `0.01` | `35°C` | `16.7%` | `-0.045°C` | `-0.008°C` | `-0.17%` | `+0.89 s` | `0.000 kWh` |
+| `0.01` | `38°C` | `16.7%` | `-0.045°C` | `-0.008°C` | `-0.17%` | `+0.89 s` | `0.001 kWh` |
+| `0.01` | `41°C` | `8.3%` | `-0.039°C` | `0.000°C` | `-0.15%` | `+0.32 s` | `0.000 kWh` |
+| `0.05` | `33°C` | `50.0%` | `-0.250°C` | `-0.086°C` | `-0.94%` | `+8.35 s` | `0.000 kWh` |
+| **`0.05`** | **`35°C`** | **`58.3%`** | **`-0.330°C`** | **`-0.140°C`** | **`-1.23%`** | **`+12.06 s`** | `0.000 kWh` |
+| `0.05` | `38°C` | `58.3%` | `-0.384°C` | `-0.463°C` | `-1.43%` | `+16.96 s` | `0.001 kWh` |
+| `0.05` | `41°C` | `33.3%` | `-0.123°C` | `-0.099°C` | `-0.46%` | `+2.82 s` | `0.001 kWh` |
+| `0.15` | `33°C` | `58.3%` | `-0.415°C` | `-0.140°C` | `-1.54%` | `+18.12 s` | `0.000 kWh` |
+| `0.15` | `35°C` | `66.7%` | `-0.493°C` | `-0.463°C` | `-1.83%` | `+25.41 s` | `0.001 kWh` |
+| `0.15` | `38°C` | `75.0%` | `-0.470°C` | `-0.463°C` | `-1.75%` | `+23.12 s` | `0.001 kWh` |
+| `0.15` | `41°C` | `75.0%` | `-0.476°C` | `-0.531°C` | `-1.77%` | `+25.55 s` | `0.004 kWh` |
+| `0.30` | `33°C` | `58.3%` | `-0.415°C` | `-0.140°C` | `-1.54%` | `+18.12 s` | `0.000 kWh` |
+| `0.30` | `35°C` | `75.0%` | `-0.536°C` | `-0.463°C` | `-1.99%` | `+26.60 s` | `0.001 kWh` |
+| `0.30` | `38°C` | `75.0%` | `-0.532°C` | `-0.463°C` | `-1.97%` | `+29.52 s` | `0.001 kWh` |
+| `0.30` | `41°C` | `83.3%` | `-0.530°C` | `-0.684°C` | `-1.97%` | `+35.71 s` | `0.004 kWh` |
+
 - **Walk-Forward Forecast Backtest (fallback vs. real 72h Open-Meteo history, 10 origins / 120 points):** **`MAE = 3.06°C`**, **`RMSE = 4.22°C`**, **`80% PICP coverage = 45.8%`** *(under-dispersed — clearly flagged as `FALLBACK` in both UI and API)*.
+
+### Data Provenance & Honest Limits
+We **do not** claim real-world fleet energy, battery-lifetime, or cost savings from this prototype. Every input falls into one of three categories:
+
+| Category | Inputs |
+|:---------|:-------|
+| **Directly Measured / Real External Data** | Open-Meteo hourly `temperature_2m`, `relative_humidity_2m`, `wind_speed_10m`, `shortwave_radiation`; Open-Meteo July 18–20, 2023 Phoenix archive (`46.9°C` peak); OpenStreetMap drivable road graph (`1,939` nodes, `5,420` edges); OpenStreetMap features (`46,593` buildings, landuse, parks, trees, water, tagged surfaces); OpenFreeMap 3D building vector tiles |
+| **Estimated from Map Features (Uncalibrated)** | Per-cell surface temperature offsets in `osm_map` (`backend/app/services/osm_thermal.py`): literature-informed coefficients for building coverage/height, land use, vegetation, water, and tagged road surface scaled by solar radiation (`0.40 + 0.60 × solar/850`). Not calibrated against ground radiometers, satellite LST, or mobile road sensors. |
+| **Assumptions / Not Modeled** | `heatwave_replay` min-max scales cell temperatures into `36.0–47.5°C`; `hybrid` mode retains the legacy synthetic corridor for comparison only; lumped battery ODE (`C_pack=190 kJ/°C`, `UA=0.38 kW/°C`, `COP=1.15/1.65`) and Arrhenius `Ea=31.5 kJ/mol` are engineering proxies, not OEM cell-test fits; DCFC `150 kW → 50 kW` derating above `40°C` is a conservative heuristic; fallback chargers (`3` Phoenix stations) lack real-time availability; live traffic, road closures, delivery time windows, and driver shift rules are not modeled. |
 
 ### Transparent Status of Data & Fallbacks
 Every surface flags its actual origin rather than hiding fallbacks:

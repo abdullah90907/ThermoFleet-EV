@@ -1,0 +1,1441 @@
+{
+  "city": "Phoenix, AZ",
+  "seed": 42,
+  "heatwave_replay": true,
+  "data_source": "SIM",
+  "generated_at": "2026-12-30T11:30:48.042462+00:00",
+  "parameters": {
+    "n_trips": 12,
+    "battery_kwh": 75.0,
+    "threshold_c": 35.0,
+    "alpha": 0.05,
+    "beta": 2.0,
+    "arrhenius_ea_j_mol": 31500.0,
+    "phoenix_july_2023_archive_peak_c": 46.9,
+    "osm_thermal_model": {
+      "solar_peak_wm2": 850.0,
+      "night_inertia_floor": 0.4,
+      "default_building_height_m": 4.5,
+      "meters_per_level": 3.2,
+      "building_coverage_coeff_c": 4.5,
+      "building_volume_height_coeff": 0.08,
+      "building_heat_cap_c": 3.8,
+      "vegetation_cool_coeff_c": 4.5,
+      "vegetation_cool_cap_c": 4.2,
+      "tree_point_area_m2": 38.0,
+      "water_cool_coeff_c": 5.0,
+      "water_cool_cap_c": 3.5,
+      "waterway_line_area_bonus": 0.04
+    }
+  },
+  "osm_feature_counts": {
+    "total_features": 46593,
+    "buildings": 21653,
+    "buildings_with_height_or_levels": 1521,
+    "landuse": 2145,
+    "parks_and_vegetation": 646,
+    "trees": 9703,
+    "water": 88,
+    "tagged_surfaces": 12719
+  },
+  "summary": {
+    "n_trips": 12,
+    "diverge_rate_pct": 58.3,
+    "diverged_trips": 7,
+    "mean_shortest_avg_temp_c": 43.377,
+    "mean_cool_avg_temp_c": 43.048,
+    "mean_avg_temp_reduction_c": 0.33,
+    "max_avg_temp_reduction_c": 0.98,
+    "mean_shortest_max_temp_c": 44.722,
+    "mean_cool_max_temp_c": 44.583,
+    "mean_peak_temp_reduction_c": 0.14,
+    "mean_arrhenius_stress_reduction_pct": 1.234,
+    "mean_time_delta_s": 12.058,
+    "mean_shortest_total_kwh": 1.284,
+    "mean_cool_total_kwh": 1.354,
+    "mean_energy_saved_kwh": 0.0,
+    "hybrid_diverge_rate_pct": 41.7,
+    "uniform_live_diverge_rate_pct": 0.0,
+    "osm_map_diverge_rate_pct": 58.3
+  },
+  "modes": {
+    "uniform_live": {
+      "summary": {
+        "n_trips": 12,
+        "diverge_rate_pct": 0.0,
+        "diverged_trips": 0,
+        "mean_shortest_avg_temp_c": 44.0,
+        "mean_cool_avg_temp_c": 44.0,
+        "mean_avg_temp_reduction_c": 0.0,
+        "max_avg_temp_reduction_c": 0.0,
+        "mean_shortest_max_temp_c": 44.0,
+        "mean_cool_max_temp_c": 44.0,
+        "mean_peak_temp_reduction_c": 0.0,
+        "mean_arrhenius_stress_reduction_pct": 0.0,
+        "mean_time_delta_s": 0.0,
+        "mean_shortest_total_kwh": 1.302,
+        "mean_cool_total_kwh": 1.302,
+        "mean_energy_saved_kwh": 0.0
+      },
+      "trips": [
+        {
+          "trip_id": 1,
+          "origin": [
+            33.465836,
+            -112.084953
+          ],
+          "destination": [
+            33.43708,
+            -112.07836
+          ],
+          "shortest_time_s": 244.8,
+          "shortest_dist_m": 3840.3,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 1.295,
+          "cool_time_s": 244.8,
+          "cool_dist_m": 3840.3,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 1.295,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 2,
+          "origin": [
+            33.437886,
+            -112.06105
+          ],
+          "destination": [
+            33.448243,
+            -112.077708
+          ],
+          "shortest_time_s": 201.9,
+          "shortest_dist_m": 2671.0,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.928,
+          "cool_time_s": 201.9,
+          "cool_dist_m": 2671.0,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 0.928,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 3,
+          "origin": [
+            33.463948,
+            -112.069365
+          ],
+          "destination": [
+            33.469501,
+            -112.093791
+          ],
+          "shortest_time_s": 192.8,
+          "shortest_dist_m": 2860.3,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.972,
+          "cool_time_s": 192.8,
+          "cool_dist_m": 2860.3,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 0.972,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 4,
+          "origin": [
+            33.448144,
+            -112.091435
+          ],
+          "destination": [
+            33.459589,
+            -112.043329
+          ],
+          "shortest_time_s": 317.2,
+          "shortest_dist_m": 6033.9,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 2.002,
+          "cool_time_s": 317.2,
+          "cool_dist_m": 6033.9,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 2.002,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 5,
+          "origin": [
+            33.441441,
+            -112.082576
+          ],
+          "destination": [
+            33.438833,
+            -112.061481
+          ],
+          "shortest_time_s": 174.7,
+          "shortest_dist_m": 2412.5,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.829,
+          "cool_time_s": 174.7,
+          "cool_dist_m": 2412.5,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 0.829,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 6,
+          "origin": [
+            33.451359,
+            -112.055938
+          ],
+          "destination": [
+            33.444163,
+            -112.089355
+          ],
+          "shortest_time_s": 312.9,
+          "shortest_dist_m": 4260.8,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 1.469,
+          "cool_time_s": 312.9,
+          "cool_dist_m": 4260.8,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 1.469,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 7,
+          "origin": [
+            33.462747,
+            -112.080201
+          ],
+          "destination": [
+            33.453163,
+            -112.095685
+          ],
+          "shortest_time_s": 184.0,
+          "shortest_dist_m": 2504.1,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.864,
+          "cool_time_s": 184.0,
+          "cool_dist_m": 2504.1,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 0.864,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 8,
+          "origin": [
+            33.453292,
+            -112.091257
+          ],
+          "destination": [
+            33.458668,
+            -112.058945
+          ],
+          "shortest_time_s": 240.2,
+          "shortest_dist_m": 4090.8,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 1.368,
+          "cool_time_s": 240.2,
+          "cool_dist_m": 4090.8,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 1.368,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 9,
+          "origin": [
+            33.467653,
+            -112.087045
+          ],
+          "destination": [
+            33.467165,
+            -112.06076
+          ],
+          "shortest_time_s": 188.1,
+          "shortest_dist_m": 2799.0,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.95,
+          "cool_time_s": 188.1,
+          "cool_dist_m": 2799.0,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 0.95,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 10,
+          "origin": [
+            33.458665,
+            -112.08699
+          ],
+          "destination": [
+            33.448361,
+            -112.045554
+          ],
+          "shortest_time_s": 283.4,
+          "shortest_dist_m": 5514.1,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 1.827,
+          "cool_time_s": 283.4,
+          "cool_dist_m": 5514.1,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 1.827,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 11,
+          "origin": [
+            33.449445,
+            -112.049902
+          ],
+          "destination": [
+            33.474035,
+            -112.080439
+          ],
+          "shortest_time_s": 347.8,
+          "shortest_dist_m": 6532.6,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 2.169,
+          "cool_time_s": 347.8,
+          "cool_dist_m": 6532.6,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 2.169,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 12,
+          "origin": [
+            33.473041,
+            -112.078189
+          ],
+          "destination": [
+            33.456683,
+            -112.073931
+          ],
+          "shortest_time_s": 208.0,
+          "shortest_dist_m": 2735.4,
+          "shortest_avg_temp_c": 44.0,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.953,
+          "cool_time_s": 208.0,
+          "cool_dist_m": 2735.4,
+          "cool_avg_temp_c": 44.0,
+          "cool_max_temp_c": 44.0,
+          "cool_total_kwh": 0.953,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        }
+      ]
+    },
+    "hybrid": {
+      "summary": {
+        "n_trips": 12,
+        "diverge_rate_pct": 41.7,
+        "diverged_trips": 5,
+        "mean_shortest_avg_temp_c": 40.876,
+        "mean_cool_avg_temp_c": 40.432,
+        "mean_avg_temp_reduction_c": 0.443,
+        "max_avg_temp_reduction_c": 3.01,
+        "mean_shortest_max_temp_c": 44.873,
+        "mean_cool_max_temp_c": 44.577,
+        "mean_peak_temp_reduction_c": 0.297,
+        "mean_arrhenius_stress_reduction_pct": 1.633,
+        "mean_time_delta_s": 10.25,
+        "mean_shortest_total_kwh": 1.237,
+        "mean_cool_total_kwh": 1.299,
+        "mean_energy_saved_kwh": 0.003
+      },
+      "trips": [
+        {
+          "trip_id": 1,
+          "origin": [
+            33.465836,
+            -112.084953
+          ],
+          "destination": [
+            33.43708,
+            -112.07836
+          ],
+          "shortest_time_s": 244.8,
+          "shortest_dist_m": 3840.3,
+          "shortest_avg_temp_c": 40.91,
+          "shortest_max_temp_c": 46.57,
+          "shortest_total_kwh": 1.239,
+          "cool_time_s": 244.8,
+          "cool_dist_m": 3840.3,
+          "cool_avg_temp_c": 40.91,
+          "cool_max_temp_c": 46.57,
+          "cool_total_kwh": 1.239,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 2,
+          "origin": [
+            33.437886,
+            -112.06105
+          ],
+          "destination": [
+            33.448243,
+            -112.077708
+          ],
+          "shortest_time_s": 201.9,
+          "shortest_dist_m": 2671.0,
+          "shortest_avg_temp_c": 45.26,
+          "shortest_max_temp_c": 47.29,
+          "shortest_total_kwh": 0.955,
+          "cool_time_s": 204.5,
+          "cool_dist_m": 2703.0,
+          "cool_avg_temp_c": 44.79,
+          "cool_max_temp_c": 47.29,
+          "cool_total_kwh": 0.958,
+          "temp_reduction_c": 0.47,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 2.6,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 1.74,
+          "diverged": true
+        },
+        {
+          "trip_id": 3,
+          "origin": [
+            33.463948,
+            -112.069365
+          ],
+          "destination": [
+            33.469501,
+            -112.093791
+          ],
+          "shortest_time_s": 192.8,
+          "shortest_dist_m": 2860.3,
+          "shortest_avg_temp_c": 38.29,
+          "shortest_max_temp_c": 40.63,
+          "shortest_total_kwh": 0.857,
+          "cool_time_s": 192.8,
+          "cool_dist_m": 2860.3,
+          "cool_avg_temp_c": 38.29,
+          "cool_max_temp_c": 40.63,
+          "cool_total_kwh": 0.857,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 4,
+          "origin": [
+            33.448144,
+            -112.091435
+          ],
+          "destination": [
+            33.459589,
+            -112.043329
+          ],
+          "shortest_time_s": 317.2,
+          "shortest_dist_m": 6033.9,
+          "shortest_avg_temp_c": 40.39,
+          "shortest_max_temp_c": 46.43,
+          "shortest_total_kwh": 1.918,
+          "cool_time_s": 326.5,
+          "cool_dist_m": 6230.4,
+          "cool_avg_temp_c": 39.55,
+          "cool_max_temp_c": 46.43,
+          "cool_total_kwh": 1.955,
+          "temp_reduction_c": 0.84,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 9.3,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 3.19,
+          "diverged": true
+        },
+        {
+          "trip_id": 5,
+          "origin": [
+            33.441441,
+            -112.082576
+          ],
+          "destination": [
+            33.438833,
+            -112.061481
+          ],
+          "shortest_time_s": 174.7,
+          "shortest_dist_m": 2412.5,
+          "shortest_avg_temp_c": 44.9,
+          "shortest_max_temp_c": 46.97,
+          "shortest_total_kwh": 0.845,
+          "cool_time_s": 184.5,
+          "cool_dist_m": 2777.2,
+          "cool_avg_temp_c": 44.69,
+          "cool_max_temp_c": 46.57,
+          "cool_total_kwh": 0.951,
+          "temp_reduction_c": 0.21,
+          "peak_temp_reduction_c": 0.4,
+          "time_delta_s": 9.8,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.78,
+          "diverged": true
+        },
+        {
+          "trip_id": 6,
+          "origin": [
+            33.451359,
+            -112.055938
+          ],
+          "destination": [
+            33.444163,
+            -112.089355
+          ],
+          "shortest_time_s": 312.9,
+          "shortest_dist_m": 4260.8,
+          "shortest_avg_temp_c": 43.79,
+          "shortest_max_temp_c": 47.29,
+          "shortest_total_kwh": 1.474,
+          "cool_time_s": 407.2,
+          "cool_dist_m": 6628.3,
+          "cool_avg_temp_c": 40.78,
+          "cool_max_temp_c": 46.06,
+          "cool_total_kwh": 2.11,
+          "temp_reduction_c": 3.01,
+          "peak_temp_reduction_c": 1.23,
+          "time_delta_s": 94.3,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 10.83,
+          "diverged": true
+        },
+        {
+          "trip_id": 7,
+          "origin": [
+            33.462747,
+            -112.080201
+          ],
+          "destination": [
+            33.453163,
+            -112.095685
+          ],
+          "shortest_time_s": 184.0,
+          "shortest_dist_m": 2504.1,
+          "shortest_avg_temp_c": 37.84,
+          "shortest_max_temp_c": 38.89,
+          "shortest_total_kwh": 0.751,
+          "cool_time_s": 184.0,
+          "cool_dist_m": 2504.1,
+          "cool_avg_temp_c": 37.84,
+          "cool_max_temp_c": 38.89,
+          "cool_total_kwh": 0.751,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 8,
+          "origin": [
+            33.453292,
+            -112.091257
+          ],
+          "destination": [
+            33.458668,
+            -112.058945
+          ],
+          "shortest_time_s": 240.2,
+          "shortest_dist_m": 4090.8,
+          "shortest_avg_temp_c": 40.33,
+          "shortest_max_temp_c": 47.5,
+          "shortest_total_kwh": 1.29,
+          "cool_time_s": 240.2,
+          "cool_dist_m": 4090.8,
+          "cool_avg_temp_c": 40.33,
+          "cool_max_temp_c": 47.5,
+          "cool_total_kwh": 1.29,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 9,
+          "origin": [
+            33.467653,
+            -112.087045
+          ],
+          "destination": [
+            33.467165,
+            -112.06076
+          ],
+          "shortest_time_s": 188.1,
+          "shortest_dist_m": 2799.0,
+          "shortest_avg_temp_c": 39.67,
+          "shortest_max_temp_c": 43.18,
+          "shortest_total_kwh": 0.866,
+          "cool_time_s": 188.1,
+          "cool_dist_m": 2799.0,
+          "cool_avg_temp_c": 39.67,
+          "cool_max_temp_c": 43.18,
+          "cool_total_kwh": 0.866,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 10,
+          "origin": [
+            33.458665,
+            -112.08699
+          ],
+          "destination": [
+            33.448361,
+            -112.045554
+          ],
+          "shortest_time_s": 283.4,
+          "shortest_dist_m": 5514.1,
+          "shortest_avg_temp_c": 40.66,
+          "shortest_max_temp_c": 46.43,
+          "shortest_total_kwh": 1.75,
+          "cool_time_s": 283.4,
+          "cool_dist_m": 5514.1,
+          "cool_avg_temp_c": 40.66,
+          "cool_max_temp_c": 46.43,
+          "cool_total_kwh": 1.75,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 11,
+          "origin": [
+            33.449445,
+            -112.049902
+          ],
+          "destination": [
+            33.474035,
+            -112.080439
+          ],
+          "shortest_time_s": 347.8,
+          "shortest_dist_m": 6532.6,
+          "shortest_avg_temp_c": 40.15,
+          "shortest_max_temp_c": 46.43,
+          "shortest_total_kwh": 2.055,
+          "cool_time_s": 347.8,
+          "cool_dist_m": 6532.6,
+          "cool_avg_temp_c": 40.15,
+          "cool_max_temp_c": 46.43,
+          "cool_total_kwh": 2.055,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 12,
+          "origin": [
+            33.473041,
+            -112.078189
+          ],
+          "destination": [
+            33.456683,
+            -112.073931
+          ],
+          "shortest_time_s": 208.0,
+          "shortest_dist_m": 2735.4,
+          "shortest_avg_temp_c": 38.32,
+          "shortest_max_temp_c": 40.87,
+          "shortest_total_kwh": 0.841,
+          "cool_time_s": 215.0,
+          "cool_dist_m": 2650.7,
+          "cool_avg_temp_c": 37.53,
+          "cool_max_temp_c": 38.94,
+          "cool_total_kwh": 0.805,
+          "temp_reduction_c": 0.79,
+          "peak_temp_reduction_c": 1.93,
+          "time_delta_s": 7.0,
+          "energy_saved_kwh": 0.036,
+          "arrhenius_stress_reduction_pct": 3.05,
+          "diverged": true
+        }
+      ]
+    },
+    "osm_map": {
+      "summary": {
+        "n_trips": 12,
+        "diverge_rate_pct": 58.3,
+        "diverged_trips": 7,
+        "mean_shortest_avg_temp_c": 43.377,
+        "mean_cool_avg_temp_c": 43.048,
+        "mean_avg_temp_reduction_c": 0.33,
+        "max_avg_temp_reduction_c": 0.98,
+        "mean_shortest_max_temp_c": 44.722,
+        "mean_cool_max_temp_c": 44.583,
+        "mean_peak_temp_reduction_c": 0.14,
+        "mean_arrhenius_stress_reduction_pct": 1.234,
+        "mean_time_delta_s": 12.058,
+        "mean_shortest_total_kwh": 1.284,
+        "mean_cool_total_kwh": 1.354,
+        "mean_energy_saved_kwh": 0.0
+      },
+      "trips": [
+        {
+          "trip_id": 1,
+          "origin": [
+            33.465836,
+            -112.084953
+          ],
+          "destination": [
+            33.43708,
+            -112.07836
+          ],
+          "shortest_time_s": 244.8,
+          "shortest_dist_m": 3840.3,
+          "shortest_avg_temp_c": 43.25,
+          "shortest_max_temp_c": 45.29,
+          "shortest_total_kwh": 1.282,
+          "cool_time_s": 244.8,
+          "cool_dist_m": 3840.3,
+          "cool_avg_temp_c": 43.25,
+          "cool_max_temp_c": 45.29,
+          "cool_total_kwh": 1.282,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 2,
+          "origin": [
+            33.437886,
+            -112.06105
+          ],
+          "destination": [
+            33.448243,
+            -112.077708
+          ],
+          "shortest_time_s": 201.9,
+          "shortest_dist_m": 2671.0,
+          "shortest_avg_temp_c": 44.27,
+          "shortest_max_temp_c": 45.73,
+          "shortest_total_kwh": 0.933,
+          "cool_time_s": 205.7,
+          "cool_dist_m": 2928.8,
+          "cool_avg_temp_c": 44.04,
+          "cool_max_temp_c": 45.73,
+          "cool_total_kwh": 1.0,
+          "temp_reduction_c": 0.23,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 3.8,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.86,
+          "diverged": true
+        },
+        {
+          "trip_id": 3,
+          "origin": [
+            33.463948,
+            -112.069365
+          ],
+          "destination": [
+            33.469501,
+            -112.093791
+          ],
+          "shortest_time_s": 192.8,
+          "shortest_dist_m": 2860.3,
+          "shortest_avg_temp_c": 42.69,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.947,
+          "cool_time_s": 237.3,
+          "cool_dist_m": 3975.0,
+          "cool_avg_temp_c": 41.73,
+          "cool_max_temp_c": 43.35,
+          "cool_total_kwh": 1.275,
+          "temp_reduction_c": 0.96,
+          "peak_temp_reduction_c": 0.65,
+          "time_delta_s": 44.5,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 3.59,
+          "diverged": true
+        },
+        {
+          "trip_id": 4,
+          "origin": [
+            33.448144,
+            -112.091435
+          ],
+          "destination": [
+            33.459589,
+            -112.043329
+          ],
+          "shortest_time_s": 317.2,
+          "shortest_dist_m": 6033.9,
+          "shortest_avg_temp_c": 43.28,
+          "shortest_max_temp_c": 45.29,
+          "shortest_total_kwh": 1.967,
+          "cool_time_s": 317.2,
+          "cool_dist_m": 6033.9,
+          "cool_avg_temp_c": 43.28,
+          "cool_max_temp_c": 45.29,
+          "cool_total_kwh": 1.967,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 5,
+          "origin": [
+            33.441441,
+            -112.082576
+          ],
+          "destination": [
+            33.438833,
+            -112.061481
+          ],
+          "shortest_time_s": 174.7,
+          "shortest_dist_m": 2412.5,
+          "shortest_avg_temp_c": 43.9,
+          "shortest_max_temp_c": 44.78,
+          "shortest_total_kwh": 0.826,
+          "cool_time_s": 184.5,
+          "cool_dist_m": 2777.2,
+          "cool_avg_temp_c": 43.46,
+          "cool_max_temp_c": 44.78,
+          "cool_total_kwh": 0.931,
+          "temp_reduction_c": 0.44,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 9.8,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 1.65,
+          "diverged": true
+        },
+        {
+          "trip_id": 6,
+          "origin": [
+            33.451359,
+            -112.055938
+          ],
+          "destination": [
+            33.444163,
+            -112.089355
+          ],
+          "shortest_time_s": 312.9,
+          "shortest_dist_m": 4260.8,
+          "shortest_avg_temp_c": 44.55,
+          "shortest_max_temp_c": 47.09,
+          "shortest_total_kwh": 1.491,
+          "cool_time_s": 326.4,
+          "cool_dist_m": 4283.6,
+          "cool_avg_temp_c": 43.88,
+          "cool_max_temp_c": 46.99,
+          "cool_total_kwh": 1.493,
+          "temp_reduction_c": 0.67,
+          "peak_temp_reduction_c": 0.1,
+          "time_delta_s": 13.5,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 2.49,
+          "diverged": true
+        },
+        {
+          "trip_id": 7,
+          "origin": [
+            33.462747,
+            -112.080201
+          ],
+          "destination": [
+            33.453163,
+            -112.095685
+          ],
+          "shortest_time_s": 184.0,
+          "shortest_dist_m": 2504.1,
+          "shortest_avg_temp_c": 43.44,
+          "shortest_max_temp_c": 44.51,
+          "shortest_total_kwh": 0.852,
+          "cool_time_s": 184.0,
+          "cool_dist_m": 2504.1,
+          "cool_avg_temp_c": 43.44,
+          "cool_max_temp_c": 44.51,
+          "cool_total_kwh": 0.852,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 8,
+          "origin": [
+            33.453292,
+            -112.091257
+          ],
+          "destination": [
+            33.458668,
+            -112.058945
+          ],
+          "shortest_time_s": 240.2,
+          "shortest_dist_m": 4090.8,
+          "shortest_avg_temp_c": 43.1,
+          "shortest_max_temp_c": 44.2,
+          "shortest_total_kwh": 1.339,
+          "cool_time_s": 240.2,
+          "cool_dist_m": 4090.8,
+          "cool_avg_temp_c": 43.1,
+          "cool_max_temp_c": 44.2,
+          "cool_total_kwh": 1.339,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 9,
+          "origin": [
+            33.467653,
+            -112.087045
+          ],
+          "destination": [
+            33.467165,
+            -112.06076
+          ],
+          "shortest_time_s": 188.1,
+          "shortest_dist_m": 2799.0,
+          "shortest_avg_temp_c": 43.31,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.938,
+          "cool_time_s": 215.3,
+          "cool_dist_m": 3774.4,
+          "cool_avg_temp_c": 42.33,
+          "cool_max_temp_c": 43.35,
+          "cool_total_kwh": 1.225,
+          "temp_reduction_c": 0.98,
+          "peak_temp_reduction_c": 0.65,
+          "time_delta_s": 27.2,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 3.65,
+          "diverged": true
+        },
+        {
+          "trip_id": 10,
+          "origin": [
+            33.458665,
+            -112.08699
+          ],
+          "destination": [
+            33.448361,
+            -112.045554
+          ],
+          "shortest_time_s": 283.4,
+          "shortest_dist_m": 5514.1,
+          "shortest_avg_temp_c": 42.95,
+          "shortest_max_temp_c": 43.89,
+          "shortest_total_kwh": 1.791,
+          "cool_time_s": 283.4,
+          "cool_dist_m": 5514.1,
+          "cool_avg_temp_c": 42.95,
+          "cool_max_temp_c": 43.89,
+          "cool_total_kwh": 1.791,
+          "temp_reduction_c": 0.0,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 0.0,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 0.0,
+          "diverged": false
+        },
+        {
+          "trip_id": 11,
+          "origin": [
+            33.449445,
+            -112.049902
+          ],
+          "destination": [
+            33.474035,
+            -112.080439
+          ],
+          "shortest_time_s": 347.8,
+          "shortest_dist_m": 6532.6,
+          "shortest_avg_temp_c": 42.77,
+          "shortest_max_temp_c": 43.89,
+          "shortest_total_kwh": 2.116,
+          "cool_time_s": 376.5,
+          "cool_dist_m": 6763.5,
+          "cool_avg_temp_c": 42.48,
+          "cool_max_temp_c": 43.89,
+          "cool_total_kwh": 2.172,
+          "temp_reduction_c": 0.29,
+          "peak_temp_reduction_c": 0.0,
+          "time_delta_s": 28.7,
+          "energy_saved_kwh": 0.0,
+          "arrhenius_stress_reduction_pct": 1.1,
+          "diverged": true
+        },
+        {
+          "trip_id": 12,
+          "origin": [
+            33.473041,
+            -112.078189
+          ],
+          "destination": [
+            33.456683,
+            -112.073931
+          ],
+          "shortest_time_s": 208.0,
+          "shortest_dist_m": 2735.4,
+          "shortest_avg_temp_c": 43.02,
+          "shortest_max_temp_c": 44.0,
+          "shortest_total_kwh": 0.93,
+          "cool_time_s": 225.2,
+          "cool_dist_m": 2714.4,
+          "cool_avg_temp_c": 42.63,
+          "cool_max_temp_c": 43.72,
+          "cool_total_kwh": 0.925,
+          "temp_reduction_c": 0.39,
+          "peak_temp_reduction_c": 0.28,
+          "time_delta_s": 17.2,
+          "energy_saved_kwh": 0.005,
+          "arrhenius_stress_reduction_pct": 1.47,
+          "diverged": true
+        }
+      ]
+    }
+  },
+  "trips": [
+    {
+      "trip_id": 1,
+      "origin": [
+        33.465836,
+        -112.084953
+      ],
+      "destination": [
+        33.43708,
+        -112.07836
+      ],
+      "shortest_time_s": 244.8,
+      "shortest_dist_m": 3840.3,
+      "shortest_avg_temp_c": 43.25,
+      "shortest_max_temp_c": 45.29,
+      "shortest_total_kwh": 1.282,
+      "cool_time_s": 244.8,
+      "cool_dist_m": 3840.3,
+      "cool_avg_temp_c": 43.25,
+      "cool_max_temp_c": 45.29,
+      "cool_total_kwh": 1.282,
+      "temp_reduction_c": 0.0,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 0.0,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 0.0,
+      "diverged": false
+    },
+    {
+      "trip_id": 2,
+      "origin": [
+        33.437886,
+        -112.06105
+      ],
+      "destination": [
+        33.448243,
+        -112.077708
+      ],
+      "shortest_time_s": 201.9,
+      "shortest_dist_m": 2671.0,
+      "shortest_avg_temp_c": 44.27,
+      "shortest_max_temp_c": 45.73,
+      "shortest_total_kwh": 0.933,
+      "cool_time_s": 205.7,
+      "cool_dist_m": 2928.8,
+      "cool_avg_temp_c": 44.04,
+      "cool_max_temp_c": 45.73,
+      "cool_total_kwh": 1.0,
+      "temp_reduction_c": 0.23,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 3.8,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 0.86,
+      "diverged": true
+    },
+    {
+      "trip_id": 3,
+      "origin": [
+        33.463948,
+        -112.069365
+      ],
+      "destination": [
+        33.469501,
+        -112.093791
+      ],
+      "shortest_time_s": 192.8,
+      "shortest_dist_m": 2860.3,
+      "shortest_avg_temp_c": 42.69,
+      "shortest_max_temp_c": 44.0,
+      "shortest_total_kwh": 0.947,
+      "cool_time_s": 237.3,
+      "cool_dist_m": 3975.0,
+      "cool_avg_temp_c": 41.73,
+      "cool_max_temp_c": 43.35,
+      "cool_total_kwh": 1.275,
+      "temp_reduction_c": 0.96,
+      "peak_temp_reduction_c": 0.65,
+      "time_delta_s": 44.5,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 3.59,
+      "diverged": true
+    },
+    {
+      "trip_id": 4,
+      "origin": [
+        33.448144,
+        -112.091435
+      ],
+      "destination": [
+        33.459589,
+        -112.043329
+      ],
+      "shortest_time_s": 317.2,
+      "shortest_dist_m": 6033.9,
+      "shortest_avg_temp_c": 43.28,
+      "shortest_max_temp_c": 45.29,
+      "shortest_total_kwh": 1.967,
+      "cool_time_s": 317.2,
+      "cool_dist_m": 6033.9,
+      "cool_avg_temp_c": 43.28,
+      "cool_max_temp_c": 45.29,
+      "cool_total_kwh": 1.967,
+      "temp_reduction_c": 0.0,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 0.0,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 0.0,
+      "diverged": false
+    },
+    {
+      "trip_id": 5,
+      "origin": [
+        33.441441,
+        -112.082576
+      ],
+      "destination": [
+        33.438833,
+        -112.061481
+      ],
+      "shortest_time_s": 174.7,
+      "shortest_dist_m": 2412.5,
+      "shortest_avg_temp_c": 43.9,
+      "shortest_max_temp_c": 44.78,
+      "shortest_total_kwh": 0.826,
+      "cool_time_s": 184.5,
+      "cool_dist_m": 2777.2,
+      "cool_avg_temp_c": 43.46,
+      "cool_max_temp_c": 44.78,
+      "cool_total_kwh": 0.931,
+      "temp_reduction_c": 0.44,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 9.8,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 1.65,
+      "diverged": true
+    },
+    {
+      "trip_id": 6,
+      "origin": [
+        33.451359,
+        -112.055938
+      ],
+      "destination": [
+        33.444163,
+        -112.089355
+      ],
+      "shortest_time_s": 312.9,
+      "shortest_dist_m": 4260.8,
+      "shortest_avg_temp_c": 44.55,
+      "shortest_max_temp_c": 47.09,
+      "shortest_total_kwh": 1.491,
+      "cool_time_s": 326.4,
+      "cool_dist_m": 4283.6,
+      "cool_avg_temp_c": 43.88,
+      "cool_max_temp_c": 46.99,
+      "cool_total_kwh": 1.493,
+      "temp_reduction_c": 0.67,
+      "peak_temp_reduction_c": 0.1,
+      "time_delta_s": 13.5,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 2.49,
+      "diverged": true
+    },
+    {
+      "trip_id": 7,
+      "origin": [
+        33.462747,
+        -112.080201
+      ],
+      "destination": [
+        33.453163,
+        -112.095685
+      ],
+      "shortest_time_s": 184.0,
+      "shortest_dist_m": 2504.1,
+      "shortest_avg_temp_c": 43.44,
+      "shortest_max_temp_c": 44.51,
+      "shortest_total_kwh": 0.852,
+      "cool_time_s": 184.0,
+      "cool_dist_m": 2504.1,
+      "cool_avg_temp_c": 43.44,
+      "cool_max_temp_c": 44.51,
+      "cool_total_kwh": 0.852,
+      "temp_reduction_c": 0.0,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 0.0,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 0.0,
+      "diverged": false
+    },
+    {
+      "trip_id": 8,
+      "origin": [
+        33.453292,
+        -112.091257
+      ],
+      "destination": [
+        33.458668,
+        -112.058945
+      ],
+      "shortest_time_s": 240.2,
+      "shortest_dist_m": 4090.8,
+      "shortest_avg_temp_c": 43.1,
+      "shortest_max_temp_c": 44.2,
+      "shortest_total_kwh": 1.339,
+      "cool_time_s": 240.2,
+      "cool_dist_m": 4090.8,
+      "cool_avg_temp_c": 43.1,
+      "cool_max_temp_c": 44.2,
+      "cool_total_kwh": 1.339,
+      "temp_reduction_c": 0.0,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 0.0,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 0.0,
+      "diverged": false
+    },
+    {
+      "trip_id": 9,
+      "origin": [
+        33.467653,
+        -112.087045
+      ],
+      "destination": [
+        33.467165,
+        -112.06076
+      ],
+      "shortest_time_s": 188.1,
+      "shortest_dist_m": 2799.0,
+      "shortest_avg_temp_c": 43.31,
+      "shortest_max_temp_c": 44.0,
+      "shortest_total_kwh": 0.938,
+      "cool_time_s": 215.3,
+      "cool_dist_m": 3774.4,
+      "cool_avg_temp_c": 42.33,
+      "cool_max_temp_c": 43.35,
+      "cool_total_kwh": 1.225,
+      "temp_reduction_c": 0.98,
+      "peak_temp_reduction_c": 0.65,
+      "time_delta_s": 27.2,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 3.65,
+      "diverged": true
+    },
+    {
+      "trip_id": 10,
+      "origin": [
+        33.458665,
+        -112.08699
+      ],
+      "destination": [
+        33.448361,
+        -112.045554
+      ],
+      "shortest_time_s": 283.4,
+      "shortest_dist_m": 5514.1,
+      "shortest_avg_temp_c": 42.95,
+      "shortest_max_temp_c": 43.89,
+      "shortest_total_kwh": 1.791,
+      "cool_time_s": 283.4,
+      "cool_dist_m": 5514.1,
+      "cool_avg_temp_c": 42.95,
+      "cool_max_temp_c": 43.89,
+      "cool_total_kwh": 1.791,
+      "temp_reduction_c": 0.0,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 0.0,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 0.0,
+      "diverged": false
+    },
+    {
+      "trip_id": 11,
+      "origin": [
+        33.449445,
+        -112.049902
+      ],
+      "destination": [
+        33.474035,
+        -112.080439
+      ],
+      "shortest_time_s": 347.8,
+      "shortest_dist_m": 6532.6,
+      "shortest_avg_temp_c": 42.77,
+      "shortest_max_temp_c": 43.89,
+      "shortest_total_kwh": 2.116,
+      "cool_time_s": 376.5,
+      "cool_dist_m": 6763.5,
+      "cool_avg_temp_c": 42.48,
+      "cool_max_temp_c": 43.89,
+      "cool_total_kwh": 2.172,
+      "temp_reduction_c": 0.29,
+      "peak_temp_reduction_c": 0.0,
+      "time_delta_s": 28.7,
+      "energy_saved_kwh": 0.0,
+      "arrhenius_stress_reduction_pct": 1.1,
+      "diverged": true
+    },
+    {
+      "trip_id": 12,
+      "origin": [
+        33.473041,
+        -112.078189
+      ],
+      "destination": [
+        33.456683,
+        -112.073931
+      ],
+      "shortest_time_s": 208.0,
+      "shortest_dist_m": 2735.4,
+      "shortest_avg_temp_c": 43.02,
+      "shortest_max_temp_c": 44.0,
+      "shortest_total_kwh": 0.93,
+      "cool_time_s": 225.2,
+      "cool_dist_m": 2714.4,
+      "cool_avg_temp_c": 42.63,
+      "cool_max_temp_c": 43.72,
+      "cool_total_kwh": 0.925,
+      "temp_reduction_c": 0.39,
+      "peak_temp_reduction_c": 0.28,
+      "time_delta_s": 17.2,
+      "energy_saved_kwh": 0.005,
+      "arrhenius_stress_reduction_pct": 1.47,
+      "diverged": true
+    }
+  ],
+  "live_meta": {
+    "ambient_temp_c": 10.3,
+    "solar_radiation_wm2": 0.0,
+    "wind_speed_kmh": 7.6,
+    "osm_offset_range_live_c": [
+      -0.75,
+      2.63
+    ],
+    "osm_offset_range_14h_c": [
+      -1.48,
+      5.18
+    ],
+    "hybrid_offset_range_c": [
+      -2.12,
+      7.24
+    ]
+  }
+}
