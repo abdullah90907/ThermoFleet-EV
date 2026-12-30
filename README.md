@@ -142,12 +142,13 @@ flowchart LR
 
 | Method | Endpoint | Purpose |
 |:-------|:---------|:--------|
-| `GET` | `/api/v1/health` | Service status, version, live `data_source` (`open-meteo`), and `agent_source` |
-| `GET` | `/api/v1/thermal/forecast?city=Phoenix` | 12-hour quantile temperature forecast (`p10`, `p50`, `p90`) + `forecast_source` |
-| `POST` | `/api/v1/thermal/test-grid` | 256-cell thermal grid (`city`, `bbox`, `resolution`, `heatwave_replay`) |
+| `GET` | `/api/v1/health` | Service status, version, and honest subsystem flags (`data_source`, `agent_source`, `forecast_source`, `charger_source`) |
+| `GET` | `/api/v1/thermal/forecast?city=Phoenix` | 12-hour quantile temperature forecast (`p10`, `p50`, `p90`) + walk-forward `backtest` (`MAE`, `RMSE`, `PICP 80%`) |
+| `POST` | `/api/v1/thermal/test-grid` | 256-cell thermal grid (`city`, `bbox`, `layer_mode`: `hybrid` or `uniform_live`, `heatwave_replay`) |
 | `POST` | `/api/v1/route/calculate` | Fastest vs. cool route comparison (`hour`, `heatwave_replay`, battery config) |
-| `POST` | `/api/v1/dispatch/optimize` | Multi-stop EV clustering, 2-opt tour, DCFC stops, baseline comparison & ODE timeline |
-| `POST` | `/api/v1/agent/dispatch` | Autonomous multi-tool dispatch reasoning + `workspace_actions` |
+| `POST` | `/api/v1/dispatch/optimize` | Multi-stop EV clustering, 2-opt tour, SoC/thermal-only DCFC stops, baseline comparison & ODE timeline |
+| `GET` | `/api/v1/research/benchmark` | Reproducible fixed-seed multi-trip ablation (`Shortest` vs `uniform_live` vs `hybrid`, Arrhenius ratio) |
+| `POST` | `/api/v1/agent/dispatch` | Autonomous multi-tool dispatch reasoning + safety-guarded `workspace_actions` |
 | `POST` | `/api/v1/agent/chat` | Conversational multi-turn dispatch interface (`conversation_id` memory) |
 
 ### Example: `GET /api/v1/health` (Live Production Response)
@@ -180,13 +181,27 @@ flowchart LR
 ### Automated Checks Executed
 | Check | Command | Result |
 |:------|:--------|:-------|
-| Backend test suite | `pytest -q` | **`17 passed in 50.63s`** (exit `0`) |
+| Backend test suite | `pytest -q` | **`26 passed`** (17 API/routing/agent + 9 physics/ODE/decomposition/determinism/guardrail tests) |
 | Frontend typecheck | `npx tsc --noEmit` | **0 errors** (exit `0`) |
 | Frontend lint | `npm run lint` | **0 errors, 0 warnings** (exit `0`) |
 | Standalone production build | `npm run build` | **Succeeded** (`output: "standalone"`, `proxyTimeout: 180000`) |
 | Combined proxy test (`PORT=8080` → `127.0.0.1:8000`) | `GET /`, `GET /api/v1/health`, `POST /api/v1/route/calculate` | **All `HTTP 200 OK`** |
 | Live Railway healthcheck | `GET https://thermofleet-ev-production.up.railway.app/api/v1/health` | **`HTTP 200 OK` (`data_source: "LIVE"`)** |
 | Live Railway UI | `GET https://thermofleet-ev-production.up.railway.app/` | **`HTTP 200 OK`** *(screenshots above)* |
+
+### Reproducible Benchmark Results (`docs/benchmark_phoenix_seed42.json`)
+Executed on the real Phoenix OSMnx graph (`seed=42`, `n_trips=12`, `75 kWh`, `heatwave_replay=true`, validated against real **Open-Meteo July 18–20, 2023 Phoenix archive peak `46.9°C` / `947 W/m²` solar**):
+
+| Metric | Shortest Path | ThermoFleet (`uniform_live`) | ThermoFleet (`hybrid`) |
+|:-------|:--------------|:-----------------------------|:-----------------------|
+| Trips diverging from shortest path | — | **`0.0%`** *(single city-wide temp)* | **`66.7%`** *(8 / 12 trips)* |
+| Mean avg road temperature | `42.26°C` | `44.00°C` | **`41.34°C`** (**`-0.93°C`**, max **`-5.19°C`**) |
+| Mean peak road temperature | `45.57°C` | `44.00°C` | **`45.01°C`** (**`-0.56°C`**) |
+| Mean Arrhenius stress reduction (`Ea=31.5 kJ/mol`) | — | `0.0%` | **`3.33%`** |
+| Mean net energy saved / time delta | — | `0.0 kWh` / `0.0 s` | **`0.016 kWh`** / **`+11.3 s`** |
+
+- **Real vs. Synthetic Grid Decomposition (live Phoenix snapshot):** Open-Meteo baseline `10.3°C` (`0.0 W/m²` solar, `7.6 km/h` wind) vs. synthetic urban gradient range **`[-2.12°C, +7.24°C]`**.
+- **Walk-Forward Forecast Backtest (fallback vs. real 72h Open-Meteo history, 10 origins / 120 points):** **`MAE = 3.06°C`**, **`RMSE = 4.22°C`**, **`80% PICP coverage = 45.8%`** *(under-dispersed — clearly flagged as `FALLBACK` in both UI and API)*.
 
 ### Transparent Status of Data & Fallbacks
 Every surface flags its actual origin rather than hiding fallbacks:

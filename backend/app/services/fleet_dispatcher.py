@@ -428,7 +428,6 @@ def optimize_dispatch(
                 and (
                     (curr_soc - est_soc_drop) < DEFAULT_MIN_SOC_RESERVE
                     or curr_pack_temp >= (vehicle.max_pack_temp_c - 1.5)
-                    or (request.heatwave_replay and idx == max(1, len(ordered_stops) // 2))
                 )
             )
             if needs_charge:

@@ -29,6 +29,7 @@ import type {
   RouteComparisonResponse,
   DispatchOptimizeRequest,
   DispatchOptimizeResponse,
+  BenchmarkResponse,
   AgentChatRequest,
   AgentChatResponse,
   Coordinate,
@@ -115,4 +116,19 @@ export async function optimizeDispatch(
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export async function fetchBenchmark(
+  city = "Phoenix, AZ",
+  nTrips = 12,
+  seed = 42,
+  heatwaveReplay = true,
+): Promise<BenchmarkResponse> {
+  const q = new URLSearchParams({
+    city,
+    n_trips: String(nTrips),
+    seed: String(seed),
+    heatwave_replay: String(heatwaveReplay),
+  });
+  return request(`/api/v1/research/benchmark?${q.toString()}`);
 }

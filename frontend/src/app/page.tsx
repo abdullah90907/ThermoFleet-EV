@@ -66,6 +66,8 @@ export default function Home() {
 
   const [apiOnline, setApiOnline] = useState(false);
   const [dataSource, setDataSource] = useState<DataSource>("OFFLINE");
+  const [agentSource, setAgentSource] = useState<DataSource>("OFFLINE");
+  const [forecastSource, setForecastSource] = useState<DataSource>("FALLBACK");
   const [cityKey, setCityKey] = useState(DEFAULT_CITY);
   const [heatwaveReplay, setHeatwaveReplay] = useState(false);
 
@@ -135,6 +137,8 @@ export default function Home() {
         if (!active) return;
         setApiOnline(true);
         if (health.data_source && !heatwaveReplay) setDataSource(health.data_source);
+        if (health.agent_source) setAgentSource(health.agent_source);
+        if (health.forecast_source) setForecastSource(health.forecast_source);
       } catch {
         if (!active) return;
         setApiOnline(false);
@@ -370,6 +374,8 @@ export default function Home() {
       <Navbar
         apiOnline={apiOnline}
         dataSource={dataSource}
+        agentSource={agentSource}
+        forecastSource={forecastSource}
         heatwaveReplay={heatwaveReplay}
         onToggleHeatwave={handleToggleHeatwave}
         onSelectCity={handleSelectCity}

@@ -51,9 +51,17 @@ Always invoke appropriate tools before answering and provide an actionable, conc
 
 
 def _infer_workspace_actions(query: str) -> List[Dict[str, Any]]:
-    """Derive safe, validated frontend workspace actions from the dispatcher's query."""
+    """Derive safe, validated frontend workspace actions from the dispatcher's query.
+
+    Safety guardrails:
+      - Never auto-start simulation when the query flags critically low SoC (<20%) or emergency heat without pausing.
+      - Restrict emitted action types strictly to the allowlisted UI control vocabulary.
+    """
     q = query.lower()
     actions: List[Dict[str, Any]] = []
+
+    low_soc_match = re.search(r"\b(\d{1,2})\s*%\s*(?:soc|battery|charge)?\b", q)
+    critically_low_soc = bool(low_soc_match and int(low_soc_match.group(1)) < 20)
 
     if any(k in q for k in ("heatwave", "summer", "extreme heat", "44c", "44°c", "45c", "45°c")):
         actions.append({"type": "set_heatwave", "enabled": True})
@@ -82,7 +90,10 @@ def _infer_workspace_actions(query: str) -> List[Dict[str, Any]]:
         actions.append({"type": "reoptimize"})
 
     if any(k in q for k in ("play", "start sim", "run sim", "simulate")):
-        actions.append({"type": "sim_control", "action": "play", "speed": 15})
+        if critically_low_soc:
+            actions.append({"type": "sim_control", "action": "pause"})
+        else:
+            actions.append({"type": "sim_control", "action": "play", "speed": 15})
     elif "pause" in q:
         actions.append({"type": "sim_control", "action": "pause"})
     elif "reset sim" in q:

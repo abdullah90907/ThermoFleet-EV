@@ -4,6 +4,8 @@ import React, { useState } from "react";
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Line,
   LineChart,
@@ -23,8 +25,10 @@ import {
   Trash2,
   Zap,
 } from "lucide-react";
+import { fetchBenchmark } from "@/lib/api";
 import { formatClock } from "@/lib/fleetSim";
 import type {
+  BenchmarkResponse,
   DispatchOptimizeResponse,
   LiveVehicleState,
   ManifestStop,
@@ -75,6 +79,20 @@ export default function DispatchPanel({
   heatwaveReplay,
 }: DispatchPanelProps) {
   const [tab, setTab] = useState<TabId>("plan");
+  const [benchmark, setBenchmark] = useState<BenchmarkResponse | null>(null);
+  const [benchLoading, setBenchLoading] = useState(false);
+
+  const handleRunBenchmark = async () => {
+    setBenchLoading(true);
+    try {
+      const res = await fetchBenchmark("Phoenix, AZ", 12, 42, heatwaveReplay);
+      setBenchmark(res);
+    } catch {
+      setBenchmark(null);
+    } finally {
+      setBenchLoading(false);
+    }
+  };
 
   const summary = dispatchPlan?.summary;
   const plans = dispatchPlan?.vehicle_plans ?? [];
@@ -503,12 +521,16 @@ export default function DispatchPanel({
             )}
 
             <section className="rounded-lg border border-white/[0.08] bg-[#09090B] p-3">
-              <div className="mb-2 flex items-center justify-between">
+              <div className="mb-2 flex items-center justify-between gap-2">
                 <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
                   12h Temperature Forecast
                 </h2>
                 <span className="font-mono text-[10px] text-[#A1A1AA]">
-                  {heatwaveReplay ? "44°C replay" : forecast?.forecast_source ?? "SIM"}
+                  {heatwaveReplay ? "SIM 44°C · " : ""}
+                  {forecast?.forecast_source ?? "FALLBACK"}
+                  {forecast?.backtest?.mae_c != null
+                    ? ` · MAE ${forecast.backtest.mae_c}°C`
+                    : ""}
                 </span>
               </div>
               {forecastLoading ? (
@@ -530,6 +552,72 @@ export default function DispatchPanel({
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
+              )}
+              {forecast?.backtest?.mae_c != null && (
+                <div className="mt-2 flex items-center justify-between border-t border-white/[0.06] pt-2 font-mono text-[10px] text-[#A1A1AA]">
+                  <span>RMSE {forecast.backtest.rmse_c}°C</span>
+                  <span>
+                    80% cov: {forecast.backtest.picp_80 != null ? `${Math.round(forecast.backtest.picp_80 * 100)}%` : "—"}
+                  </span>
+                  <span>n={forecast.backtest.n_points}</span>
+                </div>
+              )}
+            </section>
+
+            {/* 1-Minute Reproducible Benchmark Card */}
+            <section className="space-y-2.5 rounded-lg border border-white/[0.08] bg-[#09090B] p-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#A1A1AA]">
+                  Cooler vs Shortest (Seed 42)
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => void handleRunBenchmark()}
+                  disabled={benchLoading}
+                  className="cursor-pointer rounded border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-40"
+                >
+                  {benchLoading ? "Running…" : benchmark ? "Re-run" : "Run 12 Trips"}
+                </button>
+              </div>
+              {benchmark ? (
+                <>
+                  <div className="h-28 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={[
+                          {
+                            label: "Avg °C",
+                            Shortest: Number(benchmark.summary.mean_shortest_avg_temp_c.toFixed(2)),
+                            Cooler: Number(benchmark.summary.mean_cool_avg_temp_c.toFixed(2)),
+                          },
+                          {
+                            label: "Peak °C",
+                            Shortest: Number(benchmark.summary.mean_shortest_max_temp_c.toFixed(2)),
+                            Cooler: Number(benchmark.summary.mean_cool_max_temp_c.toFixed(2)),
+                          },
+                        ]}
+                        margin={{ top: 4, right: 4, left: -12, bottom: 0 }}
+                      >
+                        <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+                        <XAxis dataKey="label" tick={{ fill: "#A1A1AA", fontSize: 10 }} axisLine={false} tickLine={false} />
+                        <YAxis domain={[35, 50]} tick={{ fill: "#A1A1AA", fontSize: 10 }} axisLine={false} tickLine={false} />
+                        <Tooltip contentStyle={{ backgroundColor: "#111114", border: "1px solid rgba(255,255,255,0.14)", borderRadius: "8px", fontSize: "11px", color: "#F4F4F5" }} />
+                        <Bar dataKey="Shortest" fill="#F59E0B" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                        <Bar dataKey="Cooler" fill="#10B981" radius={[3, 3, 0, 0]} isAnimationActive={false} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 font-mono text-[10px] text-[#CBD5E1]">
+                    <div>Δ Avg: <span className="text-emerald-400">-{benchmark.summary.mean_avg_temp_reduction_c.toFixed(2)}°C</span></div>
+                    <div>Aging: <span className="text-emerald-400">-{benchmark.summary.mean_arrhenius_stress_reduction_pct.toFixed(1)}%</span></div>
+                    <div>Hybrid div: <span className="text-[#F4F4F5]">{benchmark.summary.hybrid_diverge_rate_pct}%</span></div>
+                    <div>Pure live div: <span className="text-amber-400">{benchmark.summary.uniform_live_diverge_rate_pct}%</span></div>
+                  </div>
+                </>
+              ) : (
+                <p className="text-[11px] leading-relaxed text-[#A1A1AA]">
+                  Runs 12 seeded Phoenix OD trips comparing Shortest Path, pure Open-Meteo (<span className="font-mono">uniform_live</span>), and hybrid corridor routing.
+                </p>
               )}
             </section>
           </>

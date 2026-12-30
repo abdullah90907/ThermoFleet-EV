@@ -21,6 +21,7 @@ from app.config import settings
 from app.schemas.agent_schema import AgentChatRequest, AgentChatResponse
 from app.schemas.route_schema import RouteComparisonResponse, RouteRequest
 from app.schemas.thermal_schema import ThermalGridRequest, ThermalGridResponse
+from app.services.benchmark import run_benchmark
 from app.services.fleet_dispatcher import (
     DispatchOptimizeRequest,
     DispatchOptimizeResponse,
@@ -30,6 +31,7 @@ from app.services.graph_engine import graph_engine
 from app.services.spatial_matcher import spatial_matcher
 from app.services.thermal_forecaster import (
     MODEL_NAME as CHRONOS_MODEL_NAME,
+    backtest_fallback_forecast,
     forecast_temperature_12h,
     history_records_to_dataframe,
 )
@@ -101,6 +103,7 @@ class ThermalForecastResponse(BaseModel):
     forecast_source: str = "FALLBACK"
     horizon_hours: int = 12
     forecast: List[ThermalForecastPoint]
+    backtest: Optional[Dict[str, Any]] = None
 
 
 @asynccontextmanager
@@ -143,8 +146,9 @@ app.add_middleware(
     status_code=status.HTTP_200_OK,
 )
 async def health_check() -> Dict[str, Any]:
-    """Return API operational status, version, and live Open-Meteo data source status."""
+    """Return API operational status, version, and honest data source flags for each subsystem."""
     data_source = await open_meteo_client.check_reachable()
+    ocm_key = settings.OPENCHARGEMAP_API_KEY or os.getenv("OPENCHARGEMAP_API_KEY")
     return {
         "status": "ok",
         "version": __version__,
@@ -152,6 +156,8 @@ async def health_check() -> Dict[str, Any]:
         "data_source": data_source,
         "provider": "open-meteo",
         "agent_source": fleet_agent.data_source,
+        "forecast_source": "FALLBACK",
+        "charger_source": "LIVE" if ocm_key else "FALLBACK",
     }
 
 
@@ -173,6 +179,7 @@ async def thermal_forecast(
         points, forecast_source = await asyncio.to_thread(
             forecast_temperature_12h, history_df, 12
         )
+        bt = await asyncio.to_thread(backtest_fallback_forecast, records, 12, 4)
         return ThermalForecastResponse(
             city=city_label,
             model=CHRONOS_MODEL_NAME,
@@ -180,6 +187,7 @@ async def thermal_forecast(
             forecast_source=forecast_source,
             horizon_hours=len(points),
             forecast=[ThermalForecastPoint(**p) for p in points],
+            backtest=bt,
         )
     except Exception as exc:
         raise HTTPException(
@@ -207,10 +215,11 @@ async def test_grid(
         bbox = request.bbox if request and request.bbox else settings.DEFAULT_BBOX
         resolution = request.resolution if request and request.resolution else "20m"
         city = request.city if request else None
+        layer_mode = request.layer_mode if request and request.layer_mode else "hybrid"
         replay = bool(heatwave_replay or (request and request.heatwave_replay))
 
         response, data_source = await open_meteo_client.get_heat_intelligence(
-            bbox=bbox, resolution=resolution, city=city
+            bbox=bbox, resolution=resolution, city=city, layer_mode=layer_mode
         )
         if replay:
             scaled_cells = scale_cells_for_heatwave(response.cells, 36.0, 47.5)
@@ -372,6 +381,65 @@ async def dispatch_optimize(request: DispatchOptimizeRequest) -> DispatchOptimiz
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Multi-stop dispatch optimization failed: {str(exc)}",
+        ) from exc
+
+
+@app.get(
+    "/api/v1/research/benchmark",
+    tags=["Research & Evaluation"],
+    summary="Deterministic Multi-Trip Ablation Benchmark (Shortest vs Uniform Live vs Hybrid)",
+    response_model=Dict[str, Any],
+    status_code=status.HTTP_200_OK,
+)
+async def research_benchmark(
+    city: str = Query(default="Phoenix, AZ", description="City name"),
+    n_trips: int = Query(default=12, ge=3, le=30, description="Number of seeded OD pairs"),
+    seed: int = Query(default=42, description="Deterministic RNG seed for reproducibility"),
+    heatwave_replay: bool = Query(
+        default=True, description="Evaluate under Phoenix summer heatwave scaling (36.0–47.5°C)"
+    ),
+) -> Dict[str, Any]:
+    """Run reproducible ablation benchmark comparing Shortest Path, Uniform Live, and Hybrid Thermal routing."""
+    try:
+        city_label, center_lat, center_lng = resolve_city_coords(city)
+        dist_radius = 3000
+        buffer_deg = (dist_radius / 111000.0) * 1.15
+        bbox = [
+            round(center_lat - buffer_deg, 6),
+            round(center_lng - buffer_deg, 6),
+            round(center_lat + buffer_deg, 6),
+            round(center_lng + buffer_deg, 6),
+        ]
+
+        graph = await asyncio.to_thread(
+            graph_engine.load_or_fetch_graph,
+            center_lat,
+            center_lng,
+            dist_radius,
+        )
+        hyb_resp, data_source = await open_meteo_client.get_heat_intelligence(
+            bbox=bbox, resolution="20m", city=city_label, layer_mode="hybrid"
+        )
+        uni_resp, _ = await open_meteo_client.get_heat_intelligence(
+            bbox=bbox, resolution="20m", city=city_label, layer_mode="uniform_live"
+        )
+        return await asyncio.to_thread(
+            run_benchmark,
+            graph,
+            hyb_resp.cells,
+            uni_resp.cells,
+            city_label,
+            n_trips,
+            seed,
+            75.0,
+            35.0,
+            heatwave_replay,
+            data_source,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Benchmark execution failed: {str(exc)}",
         ) from exc
 
 

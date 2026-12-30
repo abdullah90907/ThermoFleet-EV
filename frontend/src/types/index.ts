@@ -18,6 +18,8 @@ export interface HealthResponse {
   data_source?: DataSource;
   provider?: string;
   agent_source?: DataSource;
+  forecast_source?: DataSource;
+  charger_source?: DataSource;
 }
 
 export interface Coordinate {
@@ -49,6 +51,16 @@ export interface ThermalForecastPoint {
   p90: number;
 }
 
+export interface ForecastBacktest {
+  status: string;
+  method?: string;
+  n_origins: number;
+  n_points: number;
+  mae_c: number | null;
+  rmse_c: number | null;
+  picp_80: number | null;
+}
+
 export interface ThermalForecastResponse {
   city: string;
   model: string;
@@ -56,6 +68,33 @@ export interface ThermalForecastResponse {
   forecast_source: DataSource;
   horizon_hours: number;
   forecast: ThermalForecastPoint[];
+  backtest?: ForecastBacktest | null;
+}
+
+export interface BenchmarkSummary {
+  n_trips: number;
+  hybrid_diverge_rate_pct: number;
+  uniform_live_diverge_rate_pct: number;
+  mean_avg_temp_reduction_c: number;
+  max_avg_temp_reduction_c: number;
+  mean_peak_temp_reduction_c: number;
+  mean_energy_saved_kwh: number;
+  mean_time_delta_s: number;
+  mean_arrhenius_stress_reduction_pct: number;
+  mean_shortest_avg_temp_c: number;
+  mean_cool_avg_temp_c: number;
+  mean_shortest_max_temp_c: number;
+  mean_cool_max_temp_c: number;
+}
+
+export interface BenchmarkResponse {
+  city: string;
+  seed: number;
+  heatwave_replay: boolean;
+  data_source: DataSource;
+  generated_at: string;
+  parameters: Record<string, number>;
+  summary: BenchmarkSummary;
 }
 
 export interface RoutePathSummary {

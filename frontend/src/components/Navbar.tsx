@@ -7,6 +7,8 @@ import type { DataSource } from "@/types";
 interface NavbarProps {
   apiOnline: boolean;
   dataSource?: DataSource;
+  agentSource?: DataSource;
+  forecastSource?: DataSource;
   heatwaveReplay: boolean;
   onToggleHeatwave: (enabled: boolean) => void;
   onSelectCity?: (lat: number, lng: number, label: string) => void;
@@ -21,6 +23,8 @@ const CITY_PRESETS = [
 export default function Navbar({
   apiOnline,
   dataSource = "OFFLINE",
+  agentSource = "OFFLINE",
+  forecastSource = "FALLBACK",
   heatwaveReplay,
   onToggleHeatwave,
   onSelectCity,
@@ -143,11 +147,30 @@ export default function Navbar({
           </a>
         </div>
 
-        <div className="flex items-center gap-2 rounded-md border border-white/[0.08] bg-[#111114] px-2.5 py-1">
-          <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} />
-          <span className={`font-mono text-[11px] font-semibold tracking-wider ${statusMeta.text}`}>
-            {statusMeta.label}
-          </span>
+        <div className="flex items-center gap-1.5">
+          <div
+            title={`Weather/grid source: ${statusMeta.label}`}
+            className="flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111114] px-2 py-1"
+          >
+            <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} />
+            <span className={`font-mono text-[10px] font-semibold tracking-wider ${statusMeta.text}`}>
+              {statusMeta.label}
+            </span>
+          </div>
+          {apiOnline && (
+            <div
+              title={`AI Agent: ${agentSource} | 12h Forecast: ${forecastSource}`}
+              className="hidden items-center gap-1 rounded-md border border-white/[0.08] bg-[#111114] px-2 py-1 font-mono text-[10px] xl:flex"
+            >
+              <span className={agentSource === "LIVE" ? "text-emerald-400" : "text-amber-400"}>
+                AI:{agentSource === "LIVE" ? "LIVE" : "FB"}
+              </span>
+              <span className="text-white/20">·</span>
+              <span className={forecastSource === "LIVE" ? "text-emerald-400" : "text-amber-400"}>
+                FC:{forecastSource === "LIVE" ? "LIVE" : "FB"}
+              </span>
+            </div>
+          )}
         </div>
       </div>
     </header>

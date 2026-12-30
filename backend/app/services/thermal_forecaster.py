@@ -164,3 +164,67 @@ def forecast_temperature_12h(
             )
 
     return _fallback_quantile_forecast(history_df, prediction_length=prediction_length), "FALLBACK"
+
+
+def backtest_fallback_forecast(
+    records: List[Dict[str, Any]],
+    prediction_length: int = 12,
+    stride: int = 4,
+) -> Dict[str, Any]:
+    """Walk-forward backtest of the diurnal quantile fallback against real Open-Meteo hourly history.
+
+    Evaluates MAE, RMSE, and 80% prediction interval coverage (PICP: share of actuals inside [p10, p90]).
+    """
+    valid = [
+        r for r in (records or [])
+        if r.get("timestamp") is not None and r.get("temperature_2m") is not None
+    ]
+    min_hist = 24
+    if len(valid) < min_hist + prediction_length:
+        return {
+            "status": "insufficient_history",
+            "n_origins": 0,
+            "n_points": 0,
+            "mae_c": None,
+            "rmse_c": None,
+            "picp_80": None,
+        }
+
+    abs_errors: List[float] = []
+    sq_errors: List[float] = []
+    covered = 0
+    origins = 0
+
+    for end_idx in range(min_hist, len(valid) - prediction_length + 1, max(1, stride)):
+        hist_slice = valid[max(0, end_idx - 48) : end_idx]
+        future_slice = valid[end_idx : end_idx + prediction_length]
+        hist_df = history_records_to_dataframe(hist_slice, item_id="backtest")
+        preds = _fallback_quantile_forecast(hist_df, prediction_length=prediction_length)
+        origins += 1
+        for pred, actual_rec in zip(preds, future_slice):
+            actual = float(actual_rec["temperature_2m"])
+            err = pred["p50"] - actual
+            abs_errors.append(abs(err))
+            sq_errors.append(err * err)
+            if pred["p10"] <= actual <= pred["p90"]:
+                covered += 1
+
+    n = len(abs_errors)
+    if n == 0:
+        return {
+            "status": "insufficient_history",
+            "n_origins": 0,
+            "n_points": 0,
+            "mae_c": None,
+            "rmse_c": None,
+            "picp_80": None,
+        }
+    return {
+        "status": "ok",
+        "method": "walk_forward_rolling_origin",
+        "n_origins": origins,
+        "n_points": n,
+        "mae_c": round(sum(abs_errors) / n, 2),
+        "rmse_c": round(math.sqrt(sum(sq_errors) / n), 2),
+        "picp_80": round(covered / n, 3),
+    }

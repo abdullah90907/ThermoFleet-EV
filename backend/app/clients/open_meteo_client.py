@@ -206,8 +206,15 @@ class OpenMeteoClient:
         city: Optional[str] = None,
         hour: Optional[int] = None,
         grid_steps: int = 16,
+        layer_mode: str = "hybrid",
     ) -> ThermalGridResponse:
-        """Build a high-density spatial thermal grid from live Open-Meteo ambient + solar heating."""
+        """Build a spatial thermal grid separating real Open-Meteo baseline from synthetic spatial gradient.
+
+        layer_mode:
+          - 'hybrid': real ambient+solar+wind baseline + deterministic urban corridor/shaded-pocket gradient
+          - 'uniform_live': pure Open-Meteo ambient+solar+wind only (zero synthetic gradient)
+        """
+        mode = "uniform_live" if str(layer_mode).lower() == "uniform_live" else "hybrid"
         city_label, center_lat_default, center_lng_default = resolve_city_coords(city)
         if not bbox or len(bbox) != 4:
             if city:
@@ -231,9 +238,10 @@ class OpenMeteoClient:
         solar_radiation = float(ref.get("shortwave_radiation", 0.0))
         wind_speed = float(ref.get("wind_speed_10m", 0.0))
 
-        # Surface heating offset per spec: shortwave_radiation * 0.008
+        # Surface heating offset: shortwave_radiation * 0.008; capped wind cooling
         solar_heating_offset = solar_radiation * 0.008
         wind_cooling = min(2.0, wind_speed * 0.05)
+        real_baseline = round(ambient_temp + solar_heating_offset - wind_cooling, 2)
 
         # Persistence baseline: consecutive recent hours within 4°C of ref or >=35°C
         recent = records[max(0, len(records) - 48) :]
@@ -248,35 +256,34 @@ class OpenMeteoClient:
         half_lon = max((max_lon - min_lon) / 2.0, 1e-4)
 
         cells: List[ThermalCell] = []
+        offsets: List[float] = []
         for i in range(grid_steps):
             for j in range(grid_steps):
                 cell_lat = round(min_lat + (i + 0.5) * lat_step, 6)
                 cell_lon = round(min_lon + (j + 0.5) * lon_step, 6)
 
-                norm_lat = (cell_lat - center_lat) / half_lat
-                norm_lon = (cell_lon - center_lon) / half_lon
-                norm_dist = math.sqrt(norm_lat ** 2 + norm_lon ** 2)
+                if mode == "uniform_live":
+                    urban_gradient = 0.0
+                    synthetic_offset = 0.0
+                else:
+                    norm_lat = (cell_lat - center_lat) / half_lat
+                    norm_lon = (cell_lon - center_lon) / half_lon
+                    norm_dist = math.sqrt(norm_lat ** 2 + norm_lon ** 2)
 
-                # Deterministic urban heat-island corridor (hotter along main asphalt core,
-                # cooler shaded park/residential pockets offset to the side of the core)
-                urban_gradient = max(0.0, 1.0 - norm_dist / 1.35) * 4.5
-                corridor_dist = abs(norm_lat - 0.85 * norm_lon) / math.sqrt(1.0 + 0.85 ** 2)
-                asphalt_corridor = 4.2 * math.exp(-((corridor_dist / 0.22) ** 2))
-                shaded_pocket = -5.5 * math.exp(
-                    -(((norm_lat - 0.35) / 0.38) ** 2 + ((norm_lon + 0.25) / 0.38) ** 2)
-                )
-                canopy_variation = 1.2 * math.sin(i * 0.9 + j * 0.45) * math.cos(j * 0.7)
+                    # Deterministic urban heat-island corridor (clearly separated as synthetic_offset_c)
+                    urban_gradient = max(0.0, 1.0 - norm_dist / 1.35) * 4.5
+                    corridor_dist = abs(norm_lat - 0.85 * norm_lon) / math.sqrt(1.0 + 0.85 ** 2)
+                    asphalt_corridor = 4.2 * math.exp(-((corridor_dist / 0.22) ** 2))
+                    shaded_pocket = -5.5 * math.exp(
+                        -(((norm_lat - 0.35) / 0.38) ** 2 + ((norm_lon + 0.25) / 0.38) ** 2)
+                    )
+                    canopy_variation = 1.2 * math.sin(i * 0.9 + j * 0.45) * math.cos(j * 0.7)
+                    synthetic_offset = round(
+                        urban_gradient + asphalt_corridor + shaded_pocket + canopy_variation, 2
+                    )
 
-                surface_temp = (
-                    ambient_temp
-                    + solar_heating_offset
-                    + urban_gradient
-                    + asphalt_corridor
-                    + shaded_pocket
-                    + canopy_variation
-                    - wind_cooling
-                )
-                surface_temp = round(surface_temp, 2)
+                surface_temp = round(real_baseline + synthetic_offset, 2)
+                offsets.append(synthetic_offset)
 
                 persistence = round(
                     max(0.5, base_persistence + max(0.0, urban_gradient) * 0.5), 1
@@ -290,6 +297,8 @@ class OpenMeteoClient:
                         temperature_c=surface_temp,
                         persistence_hours=persistence,
                         exceedance_flag=exceedance_flag,
+                        ambient_base_c=real_baseline,
+                        synthetic_offset_c=synthetic_offset,
                     )
                 )
 
@@ -298,6 +307,11 @@ class OpenMeteoClient:
             resolution=resolution,
             total_cells=len(cells),
             cells=cells,
+            layer_mode=mode,
+            ambient_temp_c=round(ambient_temp, 2),
+            solar_radiation_wm2=round(solar_radiation, 1),
+            wind_speed_kmh=round(wind_speed, 1),
+            synthetic_delta_range_c=[round(min(offsets), 2), round(max(offsets), 2)] if offsets else [0.0, 0.0],
         )
 
     async def get_heat_intelligence(
@@ -306,6 +320,7 @@ class OpenMeteoClient:
         resolution: str = "20m",
         city: Optional[str] = None,
         hour: Optional[int] = None,
+        layer_mode: str = "hybrid",
     ) -> Tuple[ThermalGridResponse, str]:
         """Fetch Open-Meteo telemetry and build a high-density spatial grid; returns (grid, 'LIVE'|'SIM')."""
         _, default_lat, default_lng = resolve_city_coords(city)
@@ -322,6 +337,7 @@ class OpenMeteoClient:
             resolution=resolution,
             city=city,
             hour=hour,
+            layer_mode=layer_mode,
         )
         return grid, data_source
 
